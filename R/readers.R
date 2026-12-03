@@ -1,7 +1,6 @@
 # Reader objects returned by SharingTable$snapshot() / $changes(). Query options
-# are fixed at construction; the eager materializers (to_arrow, to_tibble,
-# to_data_frame) use the same Arrow C stream path. Each materializer call opens
-# a new stream.
+# are fixed at construction. Each materializer call reads a new snapshot or
+# change range and opens its own stream.
 # SharingReader holds that shared behaviour; the subclasses differ only in how
 # they validate options and open the native stream.
 
@@ -46,9 +45,7 @@ SharingReader <- R6::R6Class(
     #' @param batch_size Rows per batch.
     #' @return An `arrow::Table`.
     to_arrow = function(batch_size = 65536L) {
-      sharing_stream_to_arrow(
-        self$to_arrow_stream(batch_size = batch_size)
-      )
+      private$collect_arrow(batch_size)
     },
 
     #' @description Expose a lazy Arrow record batch reader.
@@ -149,6 +146,9 @@ SharingReader <- R6::R6Class(
     spec = NULL,
     cache_path = NULL,
     concurrency = NULL,
+    collect_arrow = function(batch_size) {
+      sharing_stream_to_arrow(self$to_arrow_stream(batch_size = batch_size))
+    },
     open_stream = function(batch_size) {
       stop("`open_stream()` must be implemented by a SharingReader subclass.")
     }
@@ -224,15 +224,23 @@ SharingSnapshot <- R6::R6Class(
     }
   ),
   private = list(
+    collect_arrow = function(batch_size) {
+      read <- private$prepare_snapshot(batch_size, collect = TRUE)
+      sharing_stream_to_arrow(read$stream, read$parquet_paths, batch_size)
+    },
     open_stream = function(batch_size) {
-      sharing_snapshot_stream(
+      private$prepare_snapshot(batch_size)$stream
+    },
+    prepare_snapshot = function(batch_size, collect = FALSE) {
+      prepare_snapshot_read(
         private$profile,
         private$auth,
         private$identifier,
         private$spec,
         private$cache_path,
         batch_size = batch_size,
-        concurrency = private$concurrency
+        concurrency = private$concurrency,
+        collect = collect
       )
     }
   )

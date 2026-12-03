@@ -86,7 +86,8 @@ prepare_snapshot_query_log <- function(
   spec,
   format,
   cache_path = table_download_cache(profile, identifier),
-  concurrency = 4L
+  concurrency = 4L,
+  collect = FALSE
 ) {
   query_result <- sharing_query_snapshot(
     profile,
@@ -121,6 +122,9 @@ prepare_snapshot_query_log <- function(
     )
     writeLines(lines, fs::path(log_dir, log_commit_name), useBytes = TRUE)
     list(
+      parquet_paths = if (collect && format == "parquet") {
+        plain_snapshot_paths(query_result, staged, spec)
+      },
       response_format = format,
       page_count = query_result$page_count,
       file_count = length(query_result$files),
@@ -375,14 +379,15 @@ query_body <- function(spec, page_token) {
 }
 
 # Build a synthetic log from a parsed query and open a native snapshot stream.
-sharing_snapshot_stream <- function(
+prepare_snapshot_read <- function(
   profile,
   auth,
   identifier,
   spec,
   cache_path,
   batch_size = 65536L,
-  concurrency = 4L
+  concurrency = 4L,
+  collect = FALSE
 ) {
   batch_size <- validate_native_batch_size(batch_size)
   fmt <- resolve_query_format(
@@ -398,10 +403,11 @@ sharing_snapshot_stream <- function(
     spec,
     format = fmt,
     cache_path = cache_path,
-    concurrency = concurrency
+    concurrency = concurrency,
+    collect = collect
   )
 
-  with_failed_log_cleanup(
+  stream <- with_failed_log_cleanup(
     log$root,
     native_snapshot_stream(
       table_location = log$path,
@@ -410,6 +416,7 @@ sharing_snapshot_stream <- function(
       batch_size = batch_size
     )
   )
+  list(stream = stream, parquet_paths = log$parquet_paths)
 }
 
 sharing_changes_stream <- function(
@@ -450,7 +457,11 @@ sharing_stream_to_arrow_reader <- function(stream) {
   arrow::RecordBatchReader$import_from_c(stream)
 }
 
-sharing_stream_to_arrow <- function(stream) {
+sharing_stream_to_arrow <- function(
+  stream,
+  parquet_paths = NULL,
+  batch_size = 65536L
+) {
   force(stream)
   on.exit(release_materializer_stream(stream), add = TRUE)
   reader <- sharing_stream_to_arrow_reader(stream)
@@ -458,7 +469,13 @@ sharing_stream_to_arrow <- function(stream) {
   # R pointer alone cannot release it after an eager read.
   on.exit(try(reader$Close(), silent = TRUE), add = TRUE)
   with_native_stream_conditions(
-    reader$read_table(),
+    {
+      if (length(parquet_paths)) {
+        table <- scan_plain_parquet(parquet_paths, reader$schema, batch_size)
+        if (!is.null(table)) return(table)
+      }
+      reader$read_table()
+    },
     operation = "read_arrow_stream",
     stream = stream
   )

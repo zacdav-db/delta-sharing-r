@@ -231,7 +231,7 @@ download_staged_assets <- function(assets, targets, concurrency) {
 ensure_staged_assets <- function(assets, cache_path, concurrency) {
   fs::dir_create(cache_path, mode = "u=rwx,go=")
   if (length(assets) == 0L) {
-    return(list(paths = list(), downloaded = 0L, cache_hits = 0L))
+    return(list(targets = character(), paths = list(), downloaded = 0L, cache_hits = 0L))
   }
 
   asset_names <- purrr::map_chr(assets, "name")
@@ -257,6 +257,7 @@ ensure_staged_assets <- function(assets, cache_path, concurrency) {
   download_staged_assets(assets[missing], targets[missing], concurrency)
 
   list(
+    targets = targets,
     paths = stats::setNames(
       purrr::map(targets, local_file_url),
       asset_names
@@ -309,6 +310,7 @@ stage_file_wrappers <- function(
   # beginning on every lookup, making large manifests quadratic.
   paths <- list2env(staged$paths, hash = TRUE, parent = emptyenv())
   list(
+    targets = staged$targets,
     actions = purrr::map(
       files,
       rewrite_staged_file,
