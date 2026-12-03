@@ -1,13 +1,18 @@
 name: pkgdown check
 
 on:
-  pull_request:
+  pull_request_review:
+    types: [submitted]
 
 permissions:
   contents: read
 
 concurrency:
-  group: pkgdown-check-${{ github.event.pull_request.number }}
+  # An unrelated review must not cancel an approved run.
+  group: >-
+    pkgdown-check-${{ github.event.pull_request.number || github.ref }}-${{
+    (github.event.review.state == 'commented' && github.event.review.id) || github.event.review.state }}-${{
+    github.event.review.commit_id == github.event.pull_request.head.sha }}
   cancel-in-progress: true
 
 env:
@@ -16,7 +21,20 @@ env:
 
 jobs:
   build:
-    name: Build site
+    if: >-
+      (github.event.review.commit_id == github.event.pull_request.head.sha &&
+       (github.event.review.state == 'approved' ||
+        (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
+         github.event.review.user.login == github.repository_owner &&
+         github.event.pull_request.user.login == github.repository_owner)))
+    name: >-
+      ${{ (
+        (github.event.review.commit_id == github.event.pull_request.head.sha &&
+         (github.event.review.state == 'approved' ||
+          (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
+           github.event.review.user.login == github.repository_owner &&
+           github.event.pull_request.user.login == github.repository_owner)))
+      ) && 'Build site' || 'Awaiting approval (Build site)' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 

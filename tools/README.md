@@ -55,3 +55,16 @@ expected files offline and rejects stale or tampered outputs.
 Before submission, copy the final check counts and environments into
 `cran-comments.md`, inspect the source archive, and confirm that its checksum
 matches the artifact checked by CI.
+
+## Approving PR checks
+
+A submitted approval starts CI for the reviewed commit. On the repository
+owner's own PR, the owner can submit a **Comment** review containing
+`/approve-ci`. From the PR branch, use the GitHub CLI.
+
+```sh
+gh pr review --comment --body '/approve-ci'
+```
+
+Submit a fresh review after pushing changes. Once the required checks pass,
+the owner can merge the PR.

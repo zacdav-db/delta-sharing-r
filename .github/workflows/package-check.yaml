@@ -1,7 +1,8 @@
 name: Package check
 
 on:
-  pull_request:
+  pull_request_review:
+    types: [submitted]
   push:
     branches:
       - main
@@ -11,7 +12,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: package-check-${{ github.event.pull_request.number || github.ref }}
+  # An unrelated review must not cancel an approved run.
+  group: >-
+    package-check-${{ github.event.pull_request.number || github.ref }}-${{
+    (github.event.review.state == 'commented' && github.event.review.id) || github.event.review.state }}-${{
+    github.event.review.commit_id == github.event.pull_request.head.sha }}
   cancel-in-progress: true
 
 env:
@@ -21,7 +26,22 @@ env:
 
 jobs:
   rust:
-    name: Rust
+    if: &run-ci >-
+      github.event_name != 'pull_request_review' ||
+      (github.event.review.commit_id == github.event.pull_request.head.sha &&
+       (github.event.review.state == 'approved' ||
+        (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
+         github.event.review.user.login == github.repository_owner &&
+         github.event.pull_request.user.login == github.repository_owner)))
+    name: >-
+      ${{ (
+        github.event_name != 'pull_request_review' ||
+        (github.event.review.commit_id == github.event.pull_request.head.sha &&
+         (github.event.review.state == 'approved' ||
+          (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
+           github.event.review.user.login == github.repository_owner &&
+           github.event.pull_request.user.login == github.repository_owner)))
+      ) && 'Rust' || 'Awaiting approval (Rust)' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
@@ -77,6 +97,7 @@ jobs:
           --locked
 
   source:
+    if: *run-ci
     name: Source package
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -179,7 +200,7 @@ jobs:
           retention-days: 7
 
   r:
-    name: ${{ matrix.config.label }}
+    name: ${{ needs.source.result == 'skipped' && 'Awaiting approval' || matrix.config.label }}
     needs: source
     runs-on: ${{ matrix.config.os }}
     timeout-minutes: 90
@@ -187,10 +208,9 @@ jobs:
       fail-fast: false
       matrix:
         config:
-          - os: ubuntu-24.04
+          - os: ubuntu-26.04
             r: devel
             label: Linux (R devel)
-            http-user-agent: release
           - os: ubuntu-24.04
             r: release
             label: Linux (R release)
@@ -238,9 +258,17 @@ jobs:
         uses: r-lib/actions/setup-r@d3c5be51b12e724e68f33216ca3c148b66d5f0b6 # v2
         with:
           r-version: ${{ matrix.config.r }}
-          http-user-agent: ${{ matrix.config.http-user-agent }}
-          use-public-rspm: true
+          use-public-rspm: ${{ matrix.config.r != 'devel' }}
           cran: ${{ matrix.config.cran }}
+
+      - name: Use R-devel Linux binaries for CRAN dependencies
+        if: matrix.config.r == 'devel'
+        shell: Rscript {0}
+        run: |
+          repo <- sprintf("https://cran.r-universe.dev/bin/linux/resolute-x86_64/%s",
+                          getRversion()[, 1:2])
+          cat(sprintf("\noptions(repos = c(CRAN = '%s'))\n", repo),
+              file = "~/.Rprofile", append = TRUE)
 
       - name: Verify native Windows ARM64 R
         if: runner.os == 'Windows' && runner.arch == 'ARM64'
@@ -251,7 +279,7 @@ jobs:
         uses: r-lib/actions/setup-pandoc@d3c5be51b12e724e68f33216ca3c148b66d5f0b6 # v2
 
       - name: Install package dependencies
-        uses: r-lib/actions/setup-r-dependencies@d3c5be51b12e724e68f33216ca3c148b66d5f0b6 # v2
+        uses: r-lib/actions/setup-r-dependencies@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
         with:
           extra-packages: any::rcmdcheck
           pak-version: ${{ matrix.config.pak-version || 'stable' }}

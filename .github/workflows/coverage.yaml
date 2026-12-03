@@ -1,7 +1,8 @@
 name: Coverage
 
 on:
-  pull_request:
+  pull_request_review:
+    types: [submitted]
   push:
     branches:
       - main
@@ -11,7 +12,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: coverage-${{ github.event.pull_request.number || github.ref }}
+  # An unrelated review must not cancel an approved run.
+  group: >-
+    coverage-${{ github.event.pull_request.number || github.ref }}-${{
+    (github.event.review.state == 'commented' && github.event.review.id) || github.event.review.state }}-${{
+    github.event.review.commit_id == github.event.pull_request.head.sha }}
   cancel-in-progress: true
 
 env:
@@ -21,7 +26,22 @@ env:
 
 jobs:
   coverage:
-    name: R tests and coverage
+    if: >-
+      github.event_name != 'pull_request_review' ||
+      (github.event.review.commit_id == github.event.pull_request.head.sha &&
+       (github.event.review.state == 'approved' ||
+        (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
+         github.event.review.user.login == github.repository_owner &&
+         github.event.pull_request.user.login == github.repository_owner)))
+    name: >-
+      ${{ (
+        github.event_name != 'pull_request_review' ||
+        (github.event.review.commit_id == github.event.pull_request.head.sha &&
+         (github.event.review.state == 'approved' ||
+          (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
+           github.event.review.user.login == github.repository_owner &&
+           github.event.pull_request.user.login == github.repository_owner)))
+      ) && 'R tests and coverage' || 'Awaiting approval (R tests and coverage)' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -70,7 +90,7 @@ jobs:
           retention-days: 14
 
   publish:
-    name: Publish coverage
+    name: ${{ needs.coverage.result == 'skipped' && 'Awaiting approval' || 'Publish coverage' }}
     needs: coverage
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -94,6 +114,7 @@ jobs:
         uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
         with:
           files: coverage/cobertura.xml
+          override_pr: ${{ github.event.pull_request.number }}
           flags: r
           name: r-tests
           disable_search: true
