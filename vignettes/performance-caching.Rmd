@@ -36,7 +36,9 @@ Every snapshot or change read follows the same broad path:
 2. Missing Parquet and deletion-vector files are downloaded into the table's
    session cache.
 3. R writes a new local Delta log that points to the cached files.
-4. Delta Kernel scans the local files and emits Arrow batches.
+4. Delta Kernel plans the scan. For a full, unpartitioned Parquet-format
+   snapshot with multiple files and matching primitive fields in every file, `to_arrow()` can
+   scan the cached files together with Arrow. Other reads use Delta Kernel.
 5. An eager materializer, when used, collects those batches into its result.
 
 The stages have different reuse behavior:
@@ -46,11 +48,11 @@ The stages have different reuse behavior:
 | Sharing query and pagination | Yes | No |
 | Download selected files | Only when missing or invalid | Yes |
 | Build the local Delta log | Yes | No |
-| Delta Kernel scan | Yes | No |
+| Scan the local files | Yes | No |
 | Collect an eager result | Yes | No |
 
 Reusing cached files avoids downloading them again, but each materializer call
-still performs the Sharing request, local log construction, Delta Kernel scan,
+still performs the Sharing request, local log construction, local scan,
 and result collection.
 
 ## What the cache contains

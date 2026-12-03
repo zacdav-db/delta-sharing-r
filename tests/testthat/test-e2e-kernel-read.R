@@ -299,7 +299,7 @@ test_that("snapshot and CDF readers stage selected files before Kernel reads", {
   auth <- sharing_auth_context(profile)
   identifier <- sharing_table_identifier("sales.default.events")
 
-  snapshot <- sharing_snapshot_stream(
+  snapshot <- prepare_snapshot_read(
     profile,
     auth,
     identifier,
@@ -313,7 +313,7 @@ test_that("snapshot and CDF readers stage selected files before Kernel reads", {
     ),
     table_download_cache(profile, identifier),
     concurrency = 4L
-  ) |>
+  )$stream |>
     test_stream_to_data_frame()
   expect_equal(nrow(snapshot), 7L)
 

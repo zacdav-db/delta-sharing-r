@@ -353,7 +353,7 @@ test_that("indexed staging handles empty file lists", {
   for (format in c("delta", "parquet")) {
     expect_identical(
       stage_file_wrappers(list(), format, cache, 4L, "read"),
-      list(actions = list(), downloaded = 0L, cache_hits = 0L)
+      list(targets = character(), actions = list(), downloaded = 0L, cache_hits = 0L)
     )
   }
 })
@@ -431,6 +431,7 @@ test_that("indexed Parquet paths preserve synthesized actions and order", {
   expected <- purrr::map(files, rewrite_staged_file, "parquet", "read", paths)
   result <- stage_file_wrappers(files, "parquet", cache, 4L, "read")
 
+  expect_identical(result$targets, fs::path(cache, asset_names))
   expect_identical(result$actions, expected)
   expect_equal(result$downloaded, 2L)
   expect_equal(result$cache_hits, 0L)
