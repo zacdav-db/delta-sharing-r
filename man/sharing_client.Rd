@@ -20,8 +20,8 @@ a path to a \code{.share} file or a parsed profile list. Construction parses and
 validates the profile but performs no network request or token exchange.
 }
 \examples{
-\dontshow{if (interactive()) (if (getRversion() >= "3.4") withAutoprint else force)(\{ # examplesIf}
-client <- sharing_client(demo_profile())
-client$list_tables("delta_sharing")
+\dontshow{if (interactive() && file.exists("~/config.share")) (if (getRversion() >= "3.4") withAutoprint else force)(\{ # examplesIf}
+client <- sharing_client("~/config.share")
+client$list_shares()
 \dontshow{\}) # examplesIf}
 }

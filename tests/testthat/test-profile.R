@@ -166,33 +166,6 @@ test_that("profile files use fs paths and preserve structural values", {
   expect_equal(profile$credentials$username, "user")
 })
 
-test_that("demo_profile returns the official public profile as a list", {
-  httr2::local_mocked_responses(function(req) {
-    expect_equal(
-      req$url,
-      paste0(
-        "https://raw.githubusercontent.com/delta-io/delta-sharing/",
-        "main/examples/open-datasets.share"
-      )
-    )
-    httr2::response(
-      200,
-      headers = list(`content-type` = "text/plain"),
-      body = charToRaw(paste0(
-        '{"shareCredentialsVersion":1,',
-        '"endpoint":"https://sharing.delta.io/delta-sharing/",',
-        '"bearerToken":"public-token"}'
-      ))
-    )
-  })
-
-  profile <- demo_profile()
-
-  expect_type(profile, "list")
-  expect_equal(profile$shareCredentialsVersion, 1L)
-  expect_equal(profile$endpoint, "https://sharing.delta.io/delta-sharing/")
-})
-
 test_that("profile sources must be readable JSON objects", {
   missing <- fs::file_temp(ext = ".share")
   invalid <- fs::file_temp(ext = ".share")
