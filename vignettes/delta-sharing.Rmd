@@ -19,31 +19,13 @@ knitr::opts_chunk$set(
 [Delta Sharing](https://delta.io/sharing/). A typical workflow is to create a
 client, select a table, describe a read, and choose the form of the result.
 
-## Try the public example data
+## Connect to your share
 
-The Delta Sharing project hosts an open server that can be used without
-registering or creating a private credential:
+Use the `.share` profile supplied by your data provider.
 
 ```{r, eval = FALSE}
 library(delta.sharing)
 
-client <- sharing_client(demo_profile())
-
-housing <- client$table("delta_sharing.default.boston-housing")
-housing$snapshot(
-  columns = c("chas", "medv"),
-  limit = 5
-)$to_tibble()
-```
-
-`demo_profile()` fetches the public profile maintained by the Delta Sharing
-project. The same client and table methods work with a private share.
-
-## Connect to your share
-
-Pass the path to a `.share` profile:
-
-```{r, eval = FALSE}
 client <- sharing_client("~/config.share")
 ```
 

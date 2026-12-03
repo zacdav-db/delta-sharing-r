@@ -14,9 +14,9 @@ redact_endpoint <- function(endpoint) {
 #'   1 (bearer) and 2 (bearer, basic, OAuth client-credentials, and private-key
 #'   JWT) are supported.
 #' @return A [SharingClient].
-#' @examplesIf interactive()
-#' client <- sharing_client(demo_profile())
-#' client$list_tables("delta_sharing")
+#' @examplesIf interactive() && file.exists("~/config.share")
+#' client <- sharing_client("~/config.share")
+#' client$list_shares()
 #' @export
 sharing_client <- function(profile) {
   SharingClient$new(profile)

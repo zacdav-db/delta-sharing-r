@@ -33,28 +33,15 @@ Installation from source requires Cargo and `rustc >= 1.88`.
 
 ## Quick start
 
-The public example server needs no registration or private credential:
+Use the `.share` profile supplied by your data provider. Replace the profile path
+and the example share, schema, and table names with your own.
 
 ```r
 library(delta.sharing)
 
-client <- sharing_client(demo_profile())
-housing <- client$table("delta_sharing.default.boston-housing")
-
-housing$snapshot(
-  columns = c("chas", "medv"),
-  limit = 5
-)$to_tibble()
-```
-
-`demo_profile()` retrieves the public profile maintained by the Delta Sharing
-project.
-
-For your own share, pass the path to its profile, discover the available
-tables, and create a reusable table handle:
-
-```r
 client <- sharing_client("~/config.share")
+client$list_shares()
+client$list_schemas("sales")
 client$list_tables("sales", "default")
 
 orders <- client$table("sales.default.orders")
@@ -111,29 +98,26 @@ DuckDB can query a lazy Arrow reader without first creating an R `data.frame`.
 This requires the optional `DBI`, `duckdb`, and `withr` packages.
 
 ```r
-snapshot <- housing$snapshot(
-  columns = c("chas", "medv")
+snapshot <- orders$snapshot(
+  columns = c("status", "amount")
 )
 reader <- snapshot$to_arrow_reader()
 
 con <- DBI::dbConnect(duckdb::duckdb())
-duckdb::duckdb_register_arrow(con, "housing", reader)
+duckdb::duckdb_register_arrow(con, "orders", reader)
 
 summary <- withr::with_options(
   list(arrow.use_threads = FALSE),
   DBI::dbGetQuery(con, "
-    SELECT chas, count(*) AS homes, avg(medv) AS mean_value
-    FROM housing
-    GROUP BY chas
-    ORDER BY chas
+    SELECT status, count(*) AS order_count, avg(amount) AS mean_amount
+    FROM orders
+    GROUP BY status
+    ORDER BY status
   ")
 )
 summary
-#>   chas homes mean_value
-#> 1    0   471   22.29553
-#> 2    1    35   30.17500
 
-duckdb::duckdb_unregister_arrow(con, "housing")
+duckdb::duckdb_unregister_arrow(con, "orders")
 DBI::dbDisconnect(con)
 ```
 
