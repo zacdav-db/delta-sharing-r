@@ -15,7 +15,8 @@ concurrency:
   # An unrelated review must not cancel an approved run.
   group: >-
     package-check-${{ github.event.pull_request.number || github.ref }}-${{
-    github.event.review.state }}-${{ github.event.review.commit_id == github.event.pull_request.head.sha }}
+    (github.event.review.state == 'commented' && github.event.review.id) || github.event.review.state }}-${{
+    github.event.review.commit_id == github.event.pull_request.head.sha }}
   cancel-in-progress: true
 
 env:
@@ -27,11 +28,20 @@ jobs:
   rust:
     if: &run-ci >-
       github.event_name != 'pull_request_review' ||
-      (github.event.review.state == 'approved' && github.event.review.commit_id == github.event.pull_request.head.sha)
+      (github.event.review.commit_id == github.event.pull_request.head.sha &&
+       (github.event.review.state == 'approved' ||
+        (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
+         github.event.review.user.login == github.repository_owner &&
+         github.event.pull_request.user.login == github.repository_owner)))
     name: >-
-      ${{ (github.event_name != 'pull_request_review' ||
-           (github.event.review.state == 'approved' && github.event.review.commit_id == github.event.pull_request.head.sha))
-          && 'Rust' || 'Awaiting approval (Rust)' }}
+      ${{ (
+        github.event_name != 'pull_request_review' ||
+        (github.event.review.commit_id == github.event.pull_request.head.sha &&
+         (github.event.review.state == 'approved' ||
+          (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
+           github.event.review.user.login == github.repository_owner &&
+           github.event.pull_request.user.login == github.repository_owner)))
+      ) && 'Rust' || 'Awaiting approval (Rust)' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 

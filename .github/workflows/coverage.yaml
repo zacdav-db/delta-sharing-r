@@ -15,7 +15,8 @@ concurrency:
   # An unrelated review must not cancel an approved run.
   group: >-
     coverage-${{ github.event.pull_request.number || github.ref }}-${{
-    github.event.review.state }}-${{ github.event.review.commit_id == github.event.pull_request.head.sha }}
+    (github.event.review.state == 'commented' && github.event.review.id) || github.event.review.state }}-${{
+    github.event.review.commit_id == github.event.pull_request.head.sha }}
   cancel-in-progress: true
 
 env:
@@ -27,11 +28,20 @@ jobs:
   coverage:
     if: >-
       github.event_name != 'pull_request_review' ||
-      (github.event.review.state == 'approved' && github.event.review.commit_id == github.event.pull_request.head.sha)
+      (github.event.review.commit_id == github.event.pull_request.head.sha &&
+       (github.event.review.state == 'approved' ||
+        (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
+         github.event.review.user.login == github.repository_owner &&
+         github.event.pull_request.user.login == github.repository_owner)))
     name: >-
-      ${{ (github.event_name != 'pull_request_review' ||
-           (github.event.review.state == 'approved' && github.event.review.commit_id == github.event.pull_request.head.sha))
-          && 'R tests and coverage' || 'Awaiting approval (R tests and coverage)' }}
+      ${{ (
+        github.event_name != 'pull_request_review' ||
+        (github.event.review.commit_id == github.event.pull_request.head.sha &&
+         (github.event.review.state == 'approved' ||
+          (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
+           github.event.review.user.login == github.repository_owner &&
+           github.event.pull_request.user.login == github.repository_owner)))
+      ) && 'R tests and coverage' || 'Awaiting approval (R tests and coverage)' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
