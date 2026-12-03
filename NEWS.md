@@ -1,3 +1,8 @@
+# delta.sharing (development version)
+
+- Removed `demo_profile()` because the public example share is unavailable.
+  Use `sharing_client()` with a profile supplied by your data provider.
+
 # delta.sharing 0.2.1
 
 - Reject shared file IDs containing path separators or colons before cache

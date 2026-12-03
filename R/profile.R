@@ -32,27 +32,6 @@ read_profile <- function(source) {
   parsed
 }
 
-#' Delta Sharing open-datasets profile
-#'
-#' Fetches the official profile for the Delta Sharing open-datasets server and
-#' returns it as a parsed list. The profile is public, but fetching it requires
-#' an internet connection.
-#'
-#' @return A parsed Delta Sharing profile list.
-#' @examplesIf interactive()
-#' profile <- demo_profile()
-#' names(profile)
-#' @export
-demo_profile <- function() {
-  profile_url <- paste0(
-    "https://raw.githubusercontent.com/delta-io/delta-sharing/",
-    "main/examples/open-datasets.share"
-  )
-  httr2::request(profile_url) |>
-    httr2::req_perform() |>
-    httr2::resp_body_json(check_type = FALSE, simplifyVector = FALSE)
-}
-
 read_file <- function(path) {
   path <- fs::path_expand(path)
   if (!fs::file_exists(path)) {
