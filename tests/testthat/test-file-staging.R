@@ -358,6 +358,22 @@ test_that("a directory cannot serve as a cached file or receive a download", {
   }
 })
 
+test_that("staging never follows or replaces symbolic links in the cache", {
+  cache <- withr::local_tempdir()
+  outside <- withr::local_tempfile()
+  writeBin(charToRaw("keep"), outside)
+  link <- fs::path(cache, "cached.parquet")
+  skip_if_not(suppressWarnings(file.symlink(outside, link)))
+
+  asset <- staged_asset("data", "cached", "file:///unused", size = 4L)
+  expect_error(
+    ensure_staged_assets(list(asset), cache, 1L),
+    class = "delta_sharing_validation_error"
+  )
+  expect_true(fs::is_link(link))
+  expect_identical(readBin(outside, "raw", 4L), charToRaw("keep"))
+})
+
 test_that("relative deletion vectors are rejected before staging data", {
   cache <- withr::local_tempdir()
   file <- list(

@@ -166,6 +166,24 @@ test_that("profile files use fs paths and preserve structural values", {
   expect_equal(profile$credentials$username, "user")
 })
 
+test_that("a symlinked profile is read to the end of the target file", {
+  root <- withr::local_tempdir()
+  target <- fs::path(root, "profile.share")
+  link <- fs::path(root, "current.share")
+  token <- strrep("x", 512L)
+  jsonlite::write_json(
+    list(
+      shareCredentialsVersion = 1L,
+      endpoint = "https://x.test/api",
+      bearerToken = token
+    ),
+    target,
+    auto_unbox = TRUE
+  )
+  skip_if_not(suppressWarnings(file.symlink(target, link)))
+  expect_identical(sharing_profile_parse(link)$credentials$bearer_token, token)
+})
+
 test_that("profile sources must be readable JSON objects", {
   missing <- fs::file_temp(ext = ".share")
   invalid <- fs::file_temp(ext = ".share")
