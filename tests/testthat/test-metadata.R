@@ -17,6 +17,19 @@ test_that("table version uses a bodyless HEAD on the table path", {
   expect_match(seen$path, "/tables/orders$")
 })
 
+test_that("version supports servers that only implement the GET route", {
+  table <- test_client()$table("sales.default.orders")
+  for (status in c(405L, 501L)) {
+    httr2::local_mocked_responses(function(req) {
+      if (req$method == "HEAD") return(httr2::response(status))
+      expect_identical(req$method, "GET")
+      expect_match(req$url, "/tables/orders/version$")
+      httr2::response(200, headers = list(`delta-table-version` = "42"))
+    })
+    expect_equal(table$version(), 42)
+  }
+})
+
 test_that("wire projections do not silently coerce or truncate values", {
   expect_identical(wire_integer(3), 3L)
   expect_identical(wire_integer(NULL), NA_integer_)
@@ -444,4 +457,25 @@ test_that("schema inspection rejects missing and malformed schemas", {
     test_client()$table("sales.default.events")$schema(),
     class = "delta_sharing_protocol_error"
   )
+})
+
+test_that("struct schemas must contain a printable array of fields", {
+  table <- test_client()$table("sales.default.invalid_schema")
+  for (schema in c(
+    '{"type":"struct"}',
+    '{"type":"struct","fields":{}}',
+    '{"type":"struct","fields":"invalid"}',
+    '{"type":"struct","fields":[{"type":"long"}]}',
+    '{"type":"struct","fields":[{"name":["id"],"type":"long"}]}'
+  )) {
+    body <- ndjson_body(list(
+      list(protocol = list(minReaderVersion = 1L)),
+      list(metaData = list(schemaString = schema))
+    ))
+    httr2::local_mocked_responses(list(httr2::response(
+      200,
+      body = charToRaw(body)
+    )))
+    expect_error(table$schema(), class = "delta_sharing_protocol_error")
+  }
 })

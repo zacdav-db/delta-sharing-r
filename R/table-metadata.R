@@ -323,17 +323,19 @@ parse_table_actions <- function(resp, operation) {
 }
 
 sharing_table_version <- function(profile, auth, identifier) {
-  # A HEAD on the table path returns the version in the `delta-table-version`
-  # header with no body. The protocol also defines a newer `GET .../version`
-  # endpoint, but HEAD is the widely-supported form (the reference server does
-  # not implement `/version`), and both avoid downloading the metadata body.
-  req <- sharing_request(
-    profile,
-    auth,
-    table_path(identifier),
-    method = "HEAD"
+  path <- table_path(identifier)
+  req <- sharing_request(profile, auth, path, method = "HEAD")
+  # Some servers only implement the newer GET route. Retry only when HEAD
+  # is unsupported, preserving authorization and missing-table errors.
+  get_version <- function(cnd) {
+    sharing_request(profile, auth, c(path, "version")) |>
+      httr2::req_perform()
+  }
+  resp <- tryCatch(
+    httr2::req_perform(req),
+    httr2_http_405 = get_version,
+    httr2_http_501 = get_version
   )
-  resp <- httr2::req_perform(req)
   parse_version_header(resp, "table_version")
 }
 
@@ -375,7 +377,15 @@ sharing_table_schema <- function(profile, auth, identifier) {
     "The table schema is not a valid struct schema.",
     "table_schema"
   )
-  if (!is.list(schema) || !identical(schema$type, "struct")) {
+  if (
+    !is_json_object(schema) ||
+      !identical(schema[["type"]], "struct") ||
+      !is.list(schema[["fields"]]) ||
+      !is.null(names(schema$fields)) ||
+      !purrr::every(schema$fields, function(field) {
+        is_json_object(field) && is_scalar_character(field[["name"]])
+      })
+  ) {
     abort(
       "The table schema is not a valid struct schema.",
       type = "protocol",
