@@ -82,6 +82,8 @@ The cache contains local copies of selected Parquet and deletion-vector files.
 Files are identified using immutable IDs supplied by the sharing server, so
 they can be reused even after a signed download URL changes. When the server
 provides a file size, the package checks it before reusing the cached file.
+An ID may be hashed for use as a filename so that distinct IDs remain
+separate on filesystems that ignore case or normalize Unicode.
 
 Downloads are completed in temporary files before becoming available to the
 cache, so interrupted transfers are not reused. Cache directories and files

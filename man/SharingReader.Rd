@@ -2,17 +2,13 @@
 % Please edit documentation in R/readers.R
 \name{SharingReader}
 \alias{SharingReader}
-\title{Shared Delta Sharing reader}
+\title{Read results as R or Arrow objects}
 \description{
-Shared Delta Sharing reader
-
-Shared Delta Sharing reader
+\link{SharingSnapshot} and \link{SharingChanges} both provide these methods. Each
+call starts a fresh read. Use \code{to_tibble()} or \code{to_data_frame()} for R
+analysis, \code{to_arrow()} for an in-memory Arrow table, or \code{to_arrow_reader()}
+to consume batches after the files have been downloaded.
 }
-\details{
-Internal base class for snapshot and change readers. Public readers inherit
-its Arrow and data-frame materializers.
-}
-\keyword{internal}
 \section{Methods}{
 \subsection{Public methods}{
 \itemize{
@@ -28,6 +24,7 @@ its Arrow and data-frame materializers.
 \if{html}{\out{<a id="method-SharingReader-to_arrow"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-to_arrow}{}}}
 \subsection{Method \code{to_arrow()}}{
+\if{html}{\out{<a id="method-to_arrow">}}\if{html}{\out{</a>}}
 Materialize as an Arrow table.
 \subsection{Usage}{
 \if{html}{\out{<div class="r">}}\preformatted{SharingReader$to_arrow(batch_size = 65536L)}\if{html}{\out{</div>}}
@@ -48,6 +45,7 @@ An \code{arrow::Table}.
 \if{html}{\out{<a id="method-SharingReader-to_arrow_reader"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-to_arrow_reader}{}}}
 \subsection{Method \code{to_arrow_reader()}}{
+\if{html}{\out{<a id="method-to_arrow_reader">}}\if{html}{\out{</a>}}
 Expose a lazy Arrow record batch reader.
 Consume it or call \code{Close()} when reading it directly. Once passed
 to a scanner such as DuckDB, let Arrow manage its lifetime rather
@@ -71,6 +69,7 @@ An \code{arrow::RecordBatchReader}.
 \if{html}{\out{<a id="method-SharingReader-to_tibble"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-to_tibble}{}}}
 \subsection{Method \code{to_tibble()}}{
+\if{html}{\out{<a id="method-to_tibble">}}\if{html}{\out{</a>}}
 Materialize as a tibble using Arrow's R type conversion.
 BIGINT columns become \code{bit64::integer64}, including small values,
 empty results, and nested columns. A valid BIGINT value of
@@ -96,6 +95,7 @@ A \code{tibble::tbl_df}.
 \if{html}{\out{<a id="method-SharingReader-to_data_frame"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-to_data_frame}{}}}
 \subsection{Method \code{to_data_frame()}}{
+\if{html}{\out{<a id="method-to_data_frame">}}\if{html}{\out{</a>}}
 Materialize as a base data frame by dropping the tibble
 class from \code{to_tibble()}.
 \subsection{Usage}{
@@ -117,6 +117,7 @@ A data frame.
 \if{html}{\out{<a id="method-SharingReader-to_arrow_stream"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-to_arrow_stream}{}}}
 \subsection{Method \code{to_arrow_stream()}}{
+\if{html}{\out{<a id="method-to_arrow_stream">}}\if{html}{\out{</a>}}
 Materialize as a lazy Arrow C stream.
 \subsection{Usage}{
 \if{html}{\out{<div class="r">}}\preformatted{SharingReader$to_arrow_stream(batch_size = 65536L)}\if{html}{\out{</div>}}
@@ -137,6 +138,7 @@ A \code{nanoarrow_array_stream}.
 \if{html}{\out{<a id="method-SharingReader-print"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-print}{}}}
 \subsection{Method \code{print()}}{
+\if{html}{\out{<a id="method-print">}}\if{html}{\out{</a>}}
 Print the reader.
 \subsection{Usage}{
 \if{html}{\out{<div class="r">}}\preformatted{SharingReader$print(...)}\if{html}{\out{</div>}}

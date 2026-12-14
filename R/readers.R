@@ -31,24 +31,28 @@ validate_read_columns <- function(columns, operation) {
   invisible(NULL)
 }
 
-#' Shared Delta Sharing reader
+#' Read results as R or Arrow objects
 #'
-#' Internal base class for snapshot and change readers. Public readers inherit
-#' its Arrow and data-frame materializers.
-#'
-#' @keywords internal
+#' @description
+#' [SharingSnapshot] and [SharingChanges] both provide these methods. Each
+#' call starts a fresh read. Use `to_tibble()` or `to_data_frame()` for R
+#' analysis, `to_arrow()` for an in-memory Arrow table, or `to_arrow_reader()`
+#' to consume batches after the files have been downloaded.
 SharingReader <- R6Class(
   "SharingReader",
   cloneable = FALSE,
   public = list(
-    #' @description Materialize as an Arrow table.
+    # pkgdown links inherited methods without the class name in the anchor.
+    #' @description <a id="method-to_arrow"></a>
+    #'   Materialize as an Arrow table.
     #' @param batch_size Rows per batch.
     #' @return An `arrow::Table`.
     to_arrow = function(batch_size = 65536L) {
       private$collect_arrow(batch_size)
     },
 
-    #' @description Expose a lazy Arrow record batch reader.
+    #' @description <a id="method-to_arrow_reader"></a>
+    #'   Expose a lazy Arrow record batch reader.
     #'   Consume it or call `Close()` when reading it directly. Once passed
     #'   to a scanner such as DuckDB, let Arrow manage its lifetime rather
     #'   than closing the underlying stream while it may still be in use.
@@ -60,7 +64,8 @@ SharingReader <- R6Class(
       )
     },
 
-    #' @description Materialize as a tibble using Arrow's R type conversion.
+    #' @description <a id="method-to_tibble"></a>
+    #'   Materialize as a tibble using Arrow's R type conversion.
     #'   BIGINT columns become `bit64::integer64`, including small values,
     #'   empty results, and nested columns. A valid BIGINT value of
     #'   -9223372036854775808 raises a conversion error because bit64 reserves
@@ -74,7 +79,8 @@ SharingReader <- R6Class(
       )
     },
 
-    #' @description Materialize as a base data frame by dropping the tibble
+    #' @description <a id="method-to_data_frame"></a>
+    #'   Materialize as a base data frame by dropping the tibble
     #'   class from `to_tibble()`.
     #' @param batch_size Rows per batch.
     #' @return A data frame.
@@ -84,14 +90,16 @@ SharingReader <- R6Class(
       )
     },
 
-    #' @description Materialize as a lazy Arrow C stream.
+    #' @description <a id="method-to_arrow_stream"></a>
+    #'   Materialize as a lazy Arrow C stream.
     #' @param batch_size Rows per batch (1..1,000,000; default 65,536).
     #' @return A `nanoarrow_array_stream`.
     to_arrow_stream = function(batch_size = 65536L) {
       private$open_stream(batch_size)
     },
 
-    #' @description Print the reader.
+    #' @description <a id="method-print"></a>
+    #'   Print the reader.
     #' @param ... Ignored.
     print = function(...) {
       id <- private$identifier
@@ -150,17 +158,20 @@ SharingReader <- R6Class(
       sharing_stream_to_arrow(self$to_arrow_stream(batch_size = batch_size))
     },
     open_stream = function(batch_size) {
-      stop("`open_stream()` must be implemented by a SharingReader subclass.")
+      stop(
+        "`open_stream()` must be implemented by a SharingReader subclass.",
+        call. = FALSE
+      )
     }
   )
 )
 
 #' Delta Sharing snapshot reader
 #'
-#' An immutable snapshot read specification with Arrow materializers. Created by
-#' `SharingTable$snapshot()`. Materialize with `to_arrow_stream()` (lazy),
-#' `to_arrow_reader()` (lazy), `to_arrow()`, `to_tibble()`, or
-#' `to_data_frame()`.
+#' @description
+#' Use `table$snapshot()` to configure a snapshot read. Set `version` or
+#' `timestamp` to read a specific snapshot. Otherwise each read queries the
+#' latest version. See [SharingReader] for the available result formats.
 #'
 #' @export
 SharingSnapshot <- R6Class(
@@ -245,8 +256,13 @@ SharingSnapshot <- R6Class(
 
 #' Delta Sharing change data feed reader
 #'
-#' An immutable change data feed specification with Arrow materializers. Created
-#' by `SharingTable$changes()`. The sharing server validates the supplied bounds.
+#' @description
+#' Use `table$changes()` to read an inclusive range of changes. The server
+#' validates the supplied bounds. See [SharingReader] for result formats.
+#'
+#' The `_commit_timestamp` column needs a timestamp from the server for
+#' each commit with files. If the provider omits these times, set `columns`
+#' to select the fields you need and leave out `_commit_timestamp`.
 #'
 #' @export
 SharingChanges <- R6Class(

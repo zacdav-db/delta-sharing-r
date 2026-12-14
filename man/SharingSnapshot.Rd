@@ -4,15 +4,9 @@
 \alias{SharingSnapshot}
 \title{Delta Sharing snapshot reader}
 \description{
-Delta Sharing snapshot reader
-
-Delta Sharing snapshot reader
-}
-\details{
-An immutable snapshot read specification with Arrow materializers. Created by
-\code{SharingTable$snapshot()}. Materialize with \code{to_arrow_stream()} (lazy),
-\code{to_arrow_reader()} (lazy), \code{to_arrow()}, \code{to_tibble()}, or
-\code{to_data_frame()}.
+Use \code{table$snapshot()} to configure a snapshot read. Set \code{version} or
+\code{timestamp} to read a specific snapshot. Otherwise each read queries the
+latest version. See \link{SharingReader} for the available result formats.
 }
 \section{Super class}{
 \code{\link[delta.sharing:SharingReader]{delta.sharing::SharingReader}} -> \code{SharingSnapshot}

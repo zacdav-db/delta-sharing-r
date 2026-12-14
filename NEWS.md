@@ -1,5 +1,13 @@
 # delta.sharing (development version)
 
+- Keep distinct file IDs separate on case-insensitive filesystems and handle
+  long IDs without using them as R variable names.
+- Reject malformed file actions, blank response pages and mismatched snapshot
+  versions before downloading files. Check metadata streams for server errors.
+- Preserve commit timestamps to the millisecond. Report missing or conflicting
+  commit times and accept `integer64` change versions from earlier reads.
+- Keep full numeric precision in predicate hints and local log actions.
+  Use the version endpoint when a server rejects HEAD requests.
 - Removed `demo_profile()` because the public example share is unavailable.
   Use `sharing_client()` with a profile supplied by your data provider.
 - Encode share, schema and table names as individual URL segments, including

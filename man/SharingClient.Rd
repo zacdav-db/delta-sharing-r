@@ -4,17 +4,9 @@
 \alias{SharingClient}
 \title{Delta Sharing client}
 \description{
-Delta Sharing client
-
-Delta Sharing client
-}
-\details{
-A reusable client that owns a parsed profile and its authentication context.
-Discovery and table handles are created from the client. Download
-concurrency is configured on each table handle; query options live on its
-snapshot and changes readers.
-
-Most users call \code{\link[=sharing_client]{sharing_client()}} rather than \code{SharingClient$new()}.
+Create a client with \code{\link[=sharing_client]{sharing_client()}} to discover shares and select tables.
+Configure download concurrency on each \link{SharingTable} and query options
+on its snapshot and change readers.
 }
 \section{Methods}{
 \subsection{Public methods}{

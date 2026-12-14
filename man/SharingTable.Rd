@@ -4,21 +4,14 @@
 \alias{SharingTable}
 \title{Delta Sharing table handle}
 \description{
-Delta Sharing table handle
-
-Delta Sharing table handle
-}
-\details{
-A cheap, reusable reference to a shared table. Metadata methods query the
-control plane without scanning rows. \code{snapshot()} and \code{changes()} create
-reader objects that carry query options and expose materializers. Downloaded
-files are cached for the R session and shared by handles for the same table.
-
-Created via \code{SharingClient$table()}, not directly.
+Use \code{client$table()} to create a reusable table handle. Inspect metadata
+without scanning rows, or call \code{snapshot()} or \code{changes()} to configure a
+read. Handles for the same table and endpoint share downloaded files for
+the R session.
 }
 \section{Predicate hints}{
 
-Snapshot predicates are ordinary nested R lists. For example:
+A snapshot predicate is a nested R list.
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{active_orders <- list(
   op = "equal",
@@ -30,8 +23,8 @@ Snapshot predicates are ordinary nested R lists. For example:
 orders$snapshot(predicate = active_orders)
 }\if{html}{\out{</div>}}
 
-The sharing server treats the predicate as a best-effort hint, not an exact
-row filter.
+The server can use the hint to skip files. Apply an exact row filter to
+the result when needed.
 }
 
 \section{Active bindings}{
@@ -200,7 +193,8 @@ Configure a change data feed read.
 \subsection{Arguments}{
 \if{html}{\out{<div class="arguments">}}
 \describe{
-\item{\code{starting_version, ending_version}}{Optional version bounds.}
+\item{\code{starting_version, ending_version}}{Optional inclusive version bounds.
+These can be \code{integer64} values from a previous \verb{_commit_version} column.}
 
 \item{\code{starting_timestamp, ending_timestamp}}{Optional timestamp strings or
 \code{POSIXct} bounds.}

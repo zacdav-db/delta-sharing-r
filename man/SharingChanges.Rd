@@ -4,13 +4,12 @@
 \alias{SharingChanges}
 \title{Delta Sharing change data feed reader}
 \description{
-Delta Sharing change data feed reader
+Use \code{table$changes()} to read an inclusive range of changes. The server
+validates the supplied bounds. See \link{SharingReader} for result formats.
 
-Delta Sharing change data feed reader
-}
-\details{
-An immutable change data feed specification with Arrow materializers. Created
-by \code{SharingTable$changes()}. The sharing server validates the supplied bounds.
+The \verb{_commit_timestamp} column needs a timestamp from the server for
+each commit with files. If the provider omits these times, set \code{columns}
+to select the fields you need and leave out \verb{_commit_timestamp}.
 }
 \section{Super class}{
 \code{\link[delta.sharing:SharingReader]{delta.sharing::SharingReader}} -> \code{SharingChanges}
