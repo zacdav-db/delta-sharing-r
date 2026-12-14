@@ -145,3 +145,21 @@ test_that("logical types and empty files use the native reader", {
     expect_null(scan_plain_parquet(path, table$schema, 2L))
   }
 })
+
+test_that("a schema mismatch skips the remaining Parquet footers", {
+  skip_if_not(arrow::arrow_with_dataset() && arrow::arrow_with_parquet())
+  path <- fs::path(withr::local_tempdir(), "mismatch.parquet")
+  arrow::write_parquet(arrow::arrow_table(other = 1L), path)
+  schema <- arrow::schema(id = arrow::int32())
+  opened <- character()
+  open <- arrow::ReadableFile$create
+  local_mocked_bindings(
+    ReadableFile = list(create = function(path) {
+      opened <<- c(opened, as.character(path))
+      open(path)
+    }),
+    .package = "arrow"
+  )
+  expect_null(scan_plain_parquet(rep(path, 3L), schema, 2L))
+  expect_identical(opened, as.character(path))
+})

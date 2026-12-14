@@ -11,10 +11,7 @@ plain_snapshot_paths <- function(query, staged, spec) {
       length(query$metadata$partitionColumns) ||
       length(query$metadata$configuration) ||
       !isTRUE(query$protocol$minReaderVersion == 1L) ||
-      any(purrr::map_lgl(
-        actions,
-        function(x) length(x$add$partitionValues) > 0L
-      ))
+      purrr::some(actions, function(x) length(x$add$partitionValues) > 0L)
   ) {
     return(NULL)
   }
@@ -51,11 +48,11 @@ scan_plain_parquet <- function(paths, schema, batch_size) {
     file$num_rows > 0 &&
       fields$Equals(file$GetSchema()$WithMetadata(NULL), check_metadata = TRUE)
   }
-  # Check every footer: schema unification can silently add or coerce fields.
+  # All footers must match. Fall back as soon as one differs.
   # On an Arrow error let the already-open Kernel reader handle this snapshot.
   tryCatch(
     {
-      if (!all(vapply(paths, matches_schema, logical(1)))) return(NULL)
+      if (!purrr::every(paths, matches_schema)) return(NULL)
       dataset <- arrow::open_dataset(
         paths,
         schema = schema,
