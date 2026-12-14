@@ -133,6 +133,31 @@ test_that("CDF groups integer and numeric versions independent of scientific not
   expect_setequal(as.numeric(result$`_commit_timestamp`), c(1, 2))
 })
 
+test_that("CDF preserves exact millisecond timestamps in the Arrow result", {
+  actions <- local_cdf_actions()
+  timestamps <- c(1728000000001, 1728000000002)
+  for (i in seq_along(actions)) {
+    file <- actions[[i]]$file
+    if (!is.null(file)) {
+      actions[[i]]$file$timestamp <- timestamps[[file$version]]
+    }
+  }
+  httr2::local_mocked_responses(list(httr2::response(
+    200,
+    body = charToRaw(ndjson_body(actions))
+  )))
+  result <- test_client()$table("sales.default.milliseconds")$changes(
+    starting_version = 1,
+    ending_version = 2,
+    columns = c("_commit_version", "_commit_timestamp")
+  )$to_arrow()
+
+  versions <- as.numeric(as.vector(result[[1]]))
+  millis <- round(as.numeric(as.vector(result[[2]])) * 1000)
+  expect_setequal(versions, 1:2)
+  expect_identical(millis, timestamps[versions])
+})
+
 test_that("malformed CDF action versions produce protocol errors", {
   for (version in list(NULL, -1, NA_real_, Inf, 1.5, "2", c(1, 2))) {
     actions <- list(

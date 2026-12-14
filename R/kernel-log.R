@@ -150,8 +150,10 @@ write_cdf_commit <- function(log_dir, version, actions, timestamp_ms = NULL) {
   writeLines(log_json_lines(actions), commit, useBytes = TRUE)
 
   if (length(timestamp_ms) == 1L && is.finite(timestamp_ms)) {
+    # Kernel truncates the mtime to milliseconds. Aim inside the requested
+    # millisecond so floating-point seconds cannot round into the previous one.
     timestamp <- as.POSIXct(
-      timestamp_ms / 1000,
+      (timestamp_ms + 0.5) / 1000,
       origin = "1970-01-01",
       tz = "UTC"
     )
