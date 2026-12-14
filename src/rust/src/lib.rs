@@ -32,7 +32,10 @@ fn write_error(error_buffer: *mut c_char, error_capacity: usize, message: &str) 
 
     let sanitized = message.replace('\0', "\\0");
     let bytes = sanitized.as_bytes();
-    let copy_length = bytes.len().min(error_capacity - 1);
+    let mut copy_length = bytes.len().min(error_capacity - 1);
+    while !sanitized.is_char_boundary(copy_length) {
+        copy_length -= 1;
+    }
 
     // SAFETY: callers provide writable storage of `error_capacity` bytes.
     unsafe {
@@ -72,6 +75,47 @@ where
     }
 }
 
+/// Copy the borrowed C inputs shared by snapshot and CDF readers.
+///
+/// # Safety
+///
+/// Non-null string pointers must be NUL-terminated. A non-null projection
+/// must contain at least `column_count` readable pointers for this call.
+unsafe fn read_scan_inputs(
+    table_location: *const c_char,
+    columns: *const *const c_char,
+    column_count: usize,
+) -> Result<(String, Option<Vec<String>>), String> {
+    if table_location.is_null() {
+        return Err("`table_location` pointer is NULL".to_string());
+    }
+    // SAFETY: the caller keeps the non-null, terminated location alive.
+    let location = unsafe { CStr::from_ptr(table_location) }
+        .to_str()
+        .map_err(|_| "`table_location` must be valid UTF-8".to_string())?
+        .to_owned();
+    if column_count == 0 {
+        return Ok((location, None));
+    }
+    if columns.is_null() {
+        return Err("`columns` pointer is NULL for a non-empty projection".to_string());
+    }
+    // SAFETY: the caller provides a readable array of column_count pointers.
+    let raw_columns = unsafe { std::slice::from_raw_parts(columns, column_count) };
+    let mut projected = Vec::with_capacity(column_count);
+    for (index, &column) in raw_columns.iter().enumerate() {
+        if column.is_null() {
+            return Err(format!("`columns[[{}]]` pointer is NULL", index + 1));
+        }
+        // SAFETY: non-null entries are terminated strings valid for this call.
+        let name = unsafe { CStr::from_ptr(column) }
+            .to_str()
+            .map_err(|_| format!("`columns[[{}]]` must be valid UTF-8", index + 1))?;
+        projected.push(name.to_owned());
+    }
+    Ok((location, Some(projected)))
+}
+
 /// Populate a nanoarrow-owned ArrowArrayStream from a prepared local Delta table.
 ///
 /// This is the complete native reader boundary: R owns all control-plane work
@@ -100,43 +144,13 @@ pub unsafe extern "C" fn delta_sharing_native_populate_snapshot_stream(
     ffi_boundary(error_buffer, error_capacity, || {
         let destination = NonNull::new(destination)
             .ok_or_else(|| "nanoarrow stream pointer is NULL".to_string())?;
-        if table_location.is_null() {
-            return Err("`table_location` pointer is NULL".to_string());
-        }
-        if column_count > 0 && columns.is_null() {
-            return Err("`columns` pointer is NULL for a non-empty projection".to_string());
-        }
         if !matches!(has_limit, 0 | 1) {
             return Err("`has_limit` must be 0 or 1".to_string());
         }
 
-        // SAFETY: the C shim promises NUL-terminated input strings that remain
-        // alive for this synchronous construction call.
-        let table_location = unsafe { CStr::from_ptr(table_location) }
-            .to_str()
-            .map_err(|_| "`table_location` must be valid UTF-8".to_string())?
-            .to_string();
-        let projected_columns = if column_count == 0 {
-            None
-        } else {
-            // SAFETY: the C shim owns this valid pointer array throughout the
-            // Rust call.
-            let raw_columns = unsafe { std::slice::from_raw_parts(columns, column_count) };
-            let mut projected = Vec::with_capacity(column_count);
-            for (index, column) in raw_columns.iter().copied().enumerate() {
-                if column.is_null() {
-                    return Err(format!("`columns[[{}]]` pointer is NULL", index + 1));
-                }
-                // SAFETY: every pointer is promised to reference a
-                // NUL-terminated string alive for this call.
-                let column = unsafe { CStr::from_ptr(column) }
-                    .to_str()
-                    .map_err(|_| format!("`columns[[{}]]` must be valid UTF-8", index + 1))?;
-                projected.push(column.to_string());
-            }
-            Some(projected)
-        };
-
+        // SAFETY: these pointers have the lifetime and layout required above.
+        let (table_location, projected_columns) =
+            unsafe { read_scan_inputs(table_location, columns, column_count) }?;
         let options = SnapshotReadOptions::try_new(
             table_location,
             projected_columns,
@@ -175,36 +189,9 @@ pub unsafe extern "C" fn delta_sharing_native_populate_cdf_stream(
     ffi_boundary(error_buffer, error_capacity, || {
         let destination = NonNull::new(destination)
             .ok_or_else(|| "nanoarrow stream pointer is NULL".to_string())?;
-        if table_location.is_null() {
-            return Err("`table_location` pointer is NULL".to_string());
-        }
-        if column_count > 0 && columns.is_null() {
-            return Err("`columns` pointer is NULL for a non-empty projection".to_string());
-        }
-
-        // SAFETY: the C shim retains all strings for this synchronous call.
-        let table_location = unsafe { CStr::from_ptr(table_location) }
-            .to_str()
-            .map_err(|_| "`table_location` must be valid UTF-8".to_string())?
-            .to_string();
-        let projected_columns = if column_count == 0 {
-            None
-        } else {
-            // SAFETY: the pointer-array bounds were validated above.
-            let raw_columns = unsafe { std::slice::from_raw_parts(columns, column_count) };
-            let mut projected = Vec::with_capacity(column_count);
-            for (index, column) in raw_columns.iter().copied().enumerate() {
-                if column.is_null() {
-                    return Err(format!("`columns[[{}]]` pointer is NULL", index + 1));
-                }
-                let column = unsafe { CStr::from_ptr(column) }
-                    .to_str()
-                    .map_err(|_| format!("`columns[[{}]]` must be valid UTF-8", index + 1))?;
-                projected.push(column.to_string());
-            }
-            Some(projected)
-        };
-
+        // SAFETY: these pointers have the lifetime and layout required above.
+        let (table_location, projected_columns) =
+            unsafe { read_scan_inputs(table_location, columns, column_count) }?;
         let options = CdfReadOptions::try_new(
             table_location,
             projected_columns,
@@ -217,4 +204,18 @@ pub unsafe extern "C" fn delta_sharing_native_populate_cdf_stream(
             Ok(stream::record_batch_stream(reader))
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_diagnostics_are_terminated_at_a_utf8_boundary() {
+        let mut bytes = [0xff_u8; 5];
+        write_error(bytes.as_mut_ptr().cast(), bytes.len(), "abcé");
+        assert_eq!(&bytes[..4], b"abc\0");
+        write_error(bytes.as_mut_ptr().cast(), bytes.len(), "a\0b");
+        assert_eq!(&bytes, b"a\\0b\0");
+    }
 }

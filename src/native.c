@@ -5,11 +5,9 @@
 #include <Rinternals.h>
 
 #include <errno.h>
-#include <limits.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <string.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -298,34 +296,7 @@ static DeltaSharingReadArguments read_arguments(
   return arguments;
 }
 
-static uint64_t optional_limit(SEXP value, int32_t *has_limit) {
-  if (value == R_NilValue) {
-    *has_limit = 0;
-    return 0;
-  }
-
-  double result;
-  if (TYPEOF(value) == INTSXP && XLENGTH(value) == 1 &&
-      INTEGER(value)[0] != NA_INTEGER) {
-    result = (double)INTEGER(value)[0];
-  } else if (TYPEOF(value) == REALSXP && XLENGTH(value) == 1 &&
-             !ISNA(REAL(value)[0])) {
-    result = REAL(value)[0];
-  } else {
-    Rf_error("`limit` must be NULL or one non-missing number.");
-  }
-
-  if (!R_FINITE(result) || result < 0 || result > 9007199254740992.0 ||
-      floor(result) != result) {
-    Rf_error(
-        "`limit` must be a whole number between 0 and 2^53, or NULL.");
-  }
-
-  *has_limit = 1;
-  return (uint64_t)result;
-}
-
-static uint64_t required_version(SEXP value, const char *name) {
+static uint64_t read_whole_number(SEXP value, const char *name) {
   double result;
   if (TYPEOF(value) == INTSXP && XLENGTH(value) == 1 &&
       INTEGER(value)[0] != NA_INTEGER) {
@@ -361,8 +332,8 @@ static SEXP delta_sharing_stream_from_snapshot(
   const DeltaSharingReadArguments arguments = read_arguments(
       stream_xptr, table_location, columns, batch_size);
 
-  int32_t has_limit = 0;
-  const uint64_t limit_value = optional_limit(limit, &has_limit);
+  const int32_t has_limit = limit != R_NilValue;
+  const uint64_t limit_value = has_limit ? read_whole_number(limit, "limit") : 0;
 
   char error[DELTA_SHARING_ERROR_CAPACITY] = {0};
   const int32_t status = delta_sharing_native_populate_snapshot_stream(
@@ -394,9 +365,9 @@ static SEXP delta_sharing_stream_from_cdf(
   const DeltaSharingReadArguments arguments = read_arguments(
       stream_xptr, table_location, columns, batch_size);
   const uint64_t start_version_value =
-      required_version(start_version, "start_version");
+      read_whole_number(start_version, "start_version");
   const uint64_t end_version_value =
-      required_version(end_version, "end_version");
+      read_whole_number(end_version, "end_version");
 
   char error[DELTA_SHARING_ERROR_CAPACITY] = {0};
   const int32_t status = delta_sharing_native_populate_cdf_stream(
