@@ -8,6 +8,30 @@ is_nonnegative_whole <- function(x) {
   rlang::is_scalar_integerish(x, finite = TRUE) && x >= 0
 }
 
+# A saved _commit_version can be restored before Arrow or bit64 has loaded.
+# Register the conversion method before building URLs or comparing headers.
+normalize_read_version <- function(value) {
+  if (!inherits(value, "integer64")) return(value)
+  if (!requireNamespace("bit64", quietly = TRUE)) {
+    abort(
+      "Reading {.cls integer64} versions requires the {.pkg bit64} package.",
+      type = "unsupported",
+      operation = "read",
+      feature = "integer64"
+    )
+  }
+  # bit64 warns when a conversion could round the requested version.
+  value <- tryCatch(as.double(value), warning = function(cnd) NA_real_)
+  if (!is_nonnegative_whole(value)) {
+    abort(
+      "The {.cls integer64} version is outside the supported range.",
+      type = "validation",
+      operation = "read"
+    )
+  }
+  value
+}
+
 format_timestamp <- function(x) {
   if (is.character(x)) {
     return(x)

@@ -284,10 +284,11 @@ test_that("inconsistent snapshot versions fail before staging", {
   httr2::local_mocked_responses(list(
     response(first, "10"),
     response(actions[length(actions)], "11"),
+    response(actions, "11"),
     response(actions, "11")
   ))
   table <- test_client()$table("sales.default.crossed_versions")
-  for (version in list(NULL, 10)) {
+  for (version in list(NULL, 10, bit64::as.integer64(10))) {
     expect_error(
       table$snapshot(version = version, response_format = "delta")$to_tibble(),
       class = "delta_sharing_protocol_error"

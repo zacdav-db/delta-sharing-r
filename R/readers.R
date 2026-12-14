@@ -218,7 +218,7 @@ SharingSnapshot <- R6Class(
       private$cache_path <- cache_path
       private$concurrency <- concurrency
       private$spec <- list(
-        version = version,
+        version = normalize_read_version(version),
         timestamp = timestamp,
         columns = columns,
         limit = limit,
@@ -294,8 +294,8 @@ SharingChanges <- R6Class(
       private$cache_path <- cache_path
       private$concurrency <- concurrency
       private$spec <- list(
-        starting_version = starting_version,
-        ending_version = ending_version,
+        starting_version = normalize_read_version(starting_version),
+        ending_version = normalize_read_version(ending_version),
         starting_timestamp = starting_timestamp,
         ending_timestamp = ending_timestamp,
         columns = columns
