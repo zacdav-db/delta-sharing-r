@@ -71,7 +71,7 @@ encode_json <- function(value, collapse = TRUE) {
     value,
     auto_unbox = TRUE,
     null = "null",
-    digits = NA,
+    digits = 17,
     collapse = collapse
   )
 }

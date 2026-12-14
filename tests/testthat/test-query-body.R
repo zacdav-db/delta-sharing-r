@@ -44,6 +44,14 @@ test_that("a page token is included when present", {
   expect_equal(query_body(list(), "tok")$pageToken, "tok")
 })
 
+test_that("JSON preserves doubles and exactly representable large integers", {
+  values <- list(value = pi, size = 2^53 - 1)
+  hint <- query_body(list(predicate = values), NULL)$jsonPredicateHints
+  expect_identical(jsonlite::parse_json(hint), values)
+  lines <- log_json_lines(rep(list(list(add = values)), 16L))
+  expect_identical(jsonlite::parse_json(lines[[1]])$add, values)
+})
+
 test_that("snapshot timestamps are formatted for the wire", {
   timestamp <- as.POSIXct("2026-01-01", tz = "UTC")
 
