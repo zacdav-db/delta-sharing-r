@@ -3,22 +3,19 @@
 # the table's session cache, writes a synthetic `_delta_log`, and hands the
 # local path to the native kernel scan.
 
-# Fetch every Query Table page before starting one read-wide download pool.
-sharing_query_snapshot <- function(
-  profile,
-  auth,
-  identifier,
-  spec,
-  format
-) {
-  protocol <- NULL
-  metadata <- NULL
-  pages <- list()
-  page_token <- NULL
-  page_count <- 0L
+# Query pages carry their cursor in an optional final NDJSON action.
+query_page <- function(req, operation) {
+  resp <- httr2::req_perform(req)
+  actions <- parse_ndjson_response(resp, operation)
+  list(
+    items = actions,
+    nextPageToken = find_next_page_token(actions, operation)
+  )
+}
 
-  repeat {
-    page_count <- page_count + 1L
+# Fetch every Query Table page before starting one read-wide download pool.
+sharing_query_snapshot <- function(profile, auth, identifier, spec, format) {
+  pages <- collect_pages("read", function(page_token) {
     req <- sharing_request(
       profile,
       auth,
@@ -30,36 +27,15 @@ sharing_query_snapshot <- function(
       `delta-sharing-capabilities` = capability_header(format)
     )
     req <- httr2::req_body_json(req, query_body(spec, page_token))
-    resp <- httr2::req_perform(req)
-    actions <- parse_ndjson_lines(httr2::resp_body_string(resp), "read")
-    next_page_token <- find_next_page_token(actions, "read")
-    page <- purrr::reduce(
-      actions,
-      function(state, action) {
-        if (!is.null(action$protocol)) {
-          state$protocol <- action$protocol
-        } else if (!is.null(action$metaData)) {
-          state$metadata <- action$metaData
-        }
-        state
-      },
-      .init = list(
-        protocol = protocol,
-        metadata = metadata
-      )
-    )
+    query_page(req, "read")
+  })
 
-    pages[[page_count]] <- purrr::map(
-      purrr::keep(actions, function(action) !is.null(action$file)),
-      "file"
-    )
-
-    protocol <- page$protocol
-    metadata <- page$metadata
-    page_token <- next_page_token
-    if (is.null(page_token)) {
-      break
-    }
+  actions <- purrr::list_c(pages)
+  protocol <- NULL
+  metadata <- NULL
+  for (action in actions) {
+    protocol <- action$protocol %||% protocol
+    metadata <- action$metaData %||% action$metadata %||% metadata
   }
 
   if (is.null(protocol) || is.null(metadata)) {
@@ -73,8 +49,8 @@ sharing_query_snapshot <- function(
   list(
     protocol = protocol,
     metadata = metadata,
-    page_count = page_count,
-    files = purrr::list_flatten(pages)
+    page_count = length(pages),
+    files = purrr::compact(purrr::map(actions, "file"))
   )
 }
 
@@ -118,7 +94,7 @@ prepare_snapshot_query_log <- function(
         query_result$metadata,
         "read"
       ),
-      purrr::map_chr(staged$actions, log_json_line)
+      log_json_lines(staged$actions)
     )
     writeLines(lines, fs::path(log_dir, log_commit_name), useBytes = TRUE)
     list(
@@ -135,7 +111,7 @@ prepare_snapshot_query_log <- function(
 }
 
 prepare_cdf_query_log <- function(parsed) {
-  log <- prepare_log(function(log_dir) {
+  prepare_log(function(log_dir) {
     write_cdf_log(
       log_dir,
       parsed$protocol,
@@ -150,7 +126,6 @@ prepare_cdf_query_log <- function(parsed) {
       cache_hits = parsed$cache_hits
     )
   })
-  log
 }
 
 changes_query <- function(spec, page_token) {
@@ -185,14 +160,11 @@ sharing_query_changes <- function(
   cache_path,
   concurrency
 ) {
-  pages <- list()
-  page_token <- NULL
-  repeat {
+  pages <- collect_pages("changes", function(page_token) {
     req <- sharing_request(
       profile,
       auth,
       c(table_path(identifier), "changes"),
-      method = "GET",
       query = changes_query(spec, page_token)
     )
     req <- httr2::req_headers(
@@ -202,119 +174,75 @@ sharing_query_changes <- function(
         for_cdf = TRUE
       )
     )
-    resp <- httr2::req_perform(req)
-    page_actions <- parse_ndjson_lines(httr2::resp_body_string(resp), "changes")
-    pages[[length(pages) + 1L]] <- page_actions
-    page_token <- find_next_page_token(page_actions, "changes")
-    if (is.null(page_token)) {
-      break
-    }
-  }
-  actions <- purrr::list_c(pages)
-  file_indices <- which(purrr::map_lgl(actions, function(action) {
-    !is.null(action$file)
-  }))
-  files <- purrr::map(actions[file_indices], "file")
+    query_page(req, "changes")
+  })
+  parsed <- parse_cdf_actions(
+    purrr::list_c(pages),
+    spec$starting_version,
+    spec$ending_version
+  )
   staged <- stage_file_wrappers(
-    files,
+    parsed$files,
     "delta",
     cache_path,
     concurrency,
     "changes"
   )
-  actions[file_indices] <- purrr::map2(
-    actions[file_indices],
-    staged$actions,
-    function(action, staged_action) {
-      action$file$deltaSingleAction <- staged_action
-      action
-    }
+  list(
+    protocol = parsed$protocol,
+    by_version = cdf_commits(parsed, staged$actions),
+    start_version = parsed$start_version,
+    end_version = parsed$end_version,
+    downloaded = staged$downloaded,
+    cache_hits = staged$cache_hits
   )
-  parsed <- bucket_cdf_actions(
-    actions,
-    spec$starting_version,
-    spec$ending_version
-  )
-  parsed$downloaded <- staged$downloaded
-  parsed$cache_hits <- staged$cache_hits
-  parsed
 }
 
 # EndStreamAction is optional, but servers use it for pagination and failures.
 find_next_page_token <- function(actions, operation) {
-  action <- purrr::detect(actions, function(action) {
-    !is.null(action$endStreamAction)
-  })
+  action <- purrr::detect(
+    actions,
+    function(action) !is.null(action$endStreamAction),
+    .dir = "backward"
+  )
   terminal <- action$endStreamAction
-  if (!is.null(terminal$errorMessage)) {
+  status <- terminal$httpStatusErrorCode
+  message <- terminal$errorMessage
+  if (
+    is_nonnegative_whole(status) &&
+      status >= 400 &&
+      !is_scalar_character(message)
+  ) {
+    message <- paste("HTTP", status)
+  }
+  if (is_scalar_character(message)) {
     abort(
-      "The server ended the query with an error: {terminal$errorMessage}",
+      "The server ended the query with an error: {message}",
       type = "protocol",
       operation = operation,
-      status_code = terminal$httpStatusErrorCode
+      status_code = status
     )
   }
-  token <- terminal$nextPageToken
-  if (is_scalar_character(token)) token else NULL
+  terminal[["nextPageToken"]]
 }
 
-bucket_cdf_actions <- function(actions, start_version, end_version) {
+# Validate the entire response before staging any data. Keep the original
+# action order so that file actions can be inserted alongside metadata.
+parse_cdf_actions <- function(actions, start_version, end_version) {
+  # Once the server accepts a bound, it must also be usable as a log version.
+  if (!is.null(start_version)) {
+    start_version <- cdf_whole_version(start_version, "starting_version")
+  }
+  if (!is.null(end_version)) {
+    end_version <- cdf_whole_version(end_version, "ending_version")
+  }
   protocol_action <- purrr::detect(
-    rev(actions),
-    function(action) !is.null(action$protocol)
+    actions,
+    function(action) !is.null(action$protocol),
+    .dir = "backward"
   )
   protocol <- protocol_action$protocol$deltaProtocol %||%
     protocol_action$protocol
-
-  # Normalize and group once rather than repeatedly growing each version list.
-  entries <- purrr::map(actions, function(action) {
-    if (!is.null(action$metaData)) {
-      # Metadata applies at the start of the range when the server omits a
-      # version (as Databricks does).
-      v <- action$metaData$version
-      if (is.null(v)) {
-        if (is.null(start_version)) {
-          abort(
-            "Timestamp-bounded change metadata did not include its version.",
-            type = "protocol",
-            operation = "changes"
-          )
-        }
-        v <- start_version
-      }
-      return(list(
-        version = v,
-        action = list(
-          metaData = action$metaData$deltaMetadata %||% action$metaData
-        )
-      ))
-    }
-    if (!is.null(action$file)) {
-      f <- action$file
-      return(list(
-        version = f$version,
-        timestamp_ms = f$timestamp,
-        action = f$deltaSingleAction
-      ))
-    }
-    NULL
-  })
-  entries <- purrr::compact(entries)
-  by_version <- split(
-    entries,
-    purrr::map_chr(entries, function(entry) as.character(entry$version))
-  )
-  by_version <- purrr::map(by_version, function(entries) {
-    last_file <- purrr::detect(
-      rev(entries),
-      function(entry) !is.null(entry$timestamp_ms)
-    )
-    list(
-      version = entries[[1L]]$version,
-      timestamp_ms = last_file$timestamp_ms %||% NA_real_,
-      actions = purrr::map(entries, "action")
-    )
-  })
   if (is.null(protocol)) {
     abort(
       "The change data feed response did not include a protocol.",
@@ -322,14 +250,44 @@ bucket_cdf_actions <- function(actions, start_version, end_version) {
       operation = "changes"
     )
   }
-  if (length(by_version) == 0L) {
+  # Preserve the protocol error class for callers handling missing versions.
+  entries <- lapply(actions, function(action) {
+    metadata <- action$metaData %||% action$metadata
+    if (!is.null(metadata)) {
+      # Some servers omit the version of metadata valid at the lower bound.
+      version <- metadata$version %||% start_version
+      if (is.null(version)) {
+        abort(
+          "Timestamp-bounded change metadata did not include its version.",
+          type = "protocol",
+          operation = "changes"
+        )
+      }
+      return(list(
+        version = version,
+        action = list(metaData = metadata$deltaMetadata %||% metadata)
+      ))
+    }
+    if (!is.null(action$file)) {
+      return(list(version = action$file$version, file = action$file))
+    }
+  })
+  entries <- purrr::compact(entries)
+  if (length(entries) == 0L) {
     abort(
       "The change data feed response did not include metadata or file actions.",
       type = "protocol",
       operation = "changes"
     )
   }
-  versions <- purrr::map_dbl(by_version, "version")
+  if (!purrr::every(entries, \(entry) is_nonnegative_whole(entry$version))) {
+    abort(
+      "A change data feed action is missing a valid version.",
+      type = "protocol",
+      operation = "changes"
+    )
+  }
+  versions <- purrr::map_dbl(entries, "version")
   below_start <- !is.null(start_version) && any(versions < start_version)
   above_end <- !is.null(end_version) && any(versions > end_version)
   if (below_start || above_end) {
@@ -339,27 +297,40 @@ bucket_cdf_actions <- function(actions, start_version, end_version) {
       operation = "changes"
     )
   }
+  files <- purrr::map(entries, "file")
+  file_indices <- which(!purrr::map_lgl(files, is.null))
   list(
     protocol = protocol,
-    by_version = by_version,
+    versions = versions,
+    timestamps = purrr::map(entries, list("file", "timestamp")),
+    actions = purrr::map(entries, "action"),
+    files = files[file_indices],
+    file_indices = file_indices,
     start_version = start_version %||% min(versions),
     end_version = max(versions)
   )
 }
 
-encode_predicate_hint <- function(predicate) {
-  jsonlite::toJSON(
-    predicate,
-    auto_unbox = TRUE,
-    null = "null",
-    digits = NA
-  )
+cdf_commits <- function(parsed, file_actions) {
+  actions <- parsed$actions
+  actions[parsed$file_indices] <- file_actions
+  groups <- split(seq_along(actions), cdf_version_key(parsed$versions))
+  purrr::map(groups, function(indices) {
+    list(
+      timestamp_ms = purrr::detect(
+        parsed$timestamps[indices],
+        function(value) !is.null(value),
+        .dir = "backward"
+      ),
+      actions = actions[indices]
+    )
+  })
 }
 
 query_body <- function(spec, page_token) {
   body <- list()
   if (!is.null(spec$predicate)) {
-    body$jsonPredicateHints <- encode_predicate_hint(spec$predicate)
+    body$jsonPredicateHints <- encode_json(spec$predicate)
   }
   if (!is.null(spec$limit)) body$limitHint <- spec$limit
   if (!is.null(spec$version)) {

@@ -255,7 +255,7 @@ test_that("automatic BIGINT conversion works through native Parquet reads", {
     function(field) field$name == "id"
   )
   schema$fields[[1]]$nullable <- TRUE
-  metadata$metaData$schemaString <- log_json_line(schema)
+  metadata$metaData$schemaString <- encode_json(schema)
   fs::dir_create(fs::path(root, "_delta_log"))
   writeLines(
     ndjson_body(list(

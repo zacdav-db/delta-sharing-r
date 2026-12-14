@@ -51,7 +51,7 @@ validate_native_batch_size <- function(batch_size) {
       batch_size > MAX_BATCH_SIZE
   ) {
     abort(
-      "{.arg batch_size} must be one whole number between 1 and \\
+      "{.arg batch_size} must be one whole number between 1 and \
        {MAX_BATCH_SIZE}.",
       type = "validation",
       operation = "read_arrow_stream"
@@ -61,7 +61,7 @@ validate_native_batch_size <- function(batch_size) {
 }
 
 cdf_whole_version <- function(value, label) {
-  if (!rlang::is_scalar_integerish(value, finite = TRUE) || value < 0) {
+  if (!is_nonnegative_whole(value)) {
     abort(
       "{.arg {label}} must be a supported provider version.",
       type = "validation",
@@ -94,18 +94,14 @@ with_native_stream_conditions <- function(code, operation, stream = NULL) {
   tryCatch(
     code,
     error = function(condition) {
-      if (!is.null(stream)) {
-        release_materializer_stream(stream)
-      }
+      release_materializer_stream(stream)
       if (native_stream_was_interrupted(condition)) {
         abort_native_stream_interrupt(operation)
       }
       stop(condition)
     },
     interrupt = function(condition) {
-      if (!is.null(stream)) {
-        release_materializer_stream(stream)
-      }
+      release_materializer_stream(stream)
       abort_native_stream_interrupt(operation)
     }
   )

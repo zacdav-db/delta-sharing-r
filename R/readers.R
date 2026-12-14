@@ -186,10 +186,7 @@ SharingSnapshot <- R6::R6Class(
       cache_path,
       concurrency
     ) {
-      if (
-        !is.null(limit) &&
-          (!rlang::is_scalar_integerish(limit, finite = TRUE) || limit < 0)
-      ) {
+      if (!is.null(limit) && !is_nonnegative_whole(limit)) {
         abort(
           "{.arg limit} must be a non-negative whole number.",
           type = "validation",

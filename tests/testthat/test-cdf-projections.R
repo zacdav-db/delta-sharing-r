@@ -17,7 +17,7 @@ partitioned_cdf_actions <- function(actions) {
         )
       })
       schema$fields <- c(fields, schema$fields)
-      metadata$schemaString <- log_json_line(schema)
+      metadata$schemaString <- encode_json(schema)
       metadata$partitionColumns <- as.list(names(partitions))
       action$metaData$deltaMetadata <- metadata
     }

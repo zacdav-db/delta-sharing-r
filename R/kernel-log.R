@@ -18,15 +18,54 @@ log_root_prefix <- ".delta-sharing-snapshot-"
 log_dir_name <- "_delta_log"
 log_commit_name <- "00000000000000000000.json"
 
-# Encode one action list as a single JSON line.
-log_json_line <- function(action) {
-  jsonlite::toJSON(
-    action,
-    auto_unbox = TRUE,
-    null = "null",
-    digits = NA,
-    pretty = FALSE
+# jsonlite can encode whole columns of scalars at once. Keep objects (including
+# single-key partition maps), arrays, nulls and mixed types as list columns.
+log_column <- function(values) {
+  type <- typeof(values[[1L]])
+  if (
+    type %in%
+      c("character", "integer", "double", "logical") &&
+      all(lengths(values) == 1L) &&
+      all(purrr::map_chr(values, typeof) == type)
+  ) {
+    return(unlist(values, recursive = FALSE, use.names = FALSE))
+  }
+  values
+}
+
+# Batch only identically shaped file actions. Combining different field sets
+# would turn absent fields into explicit nulls and could reorder the log.
+log_action_rows <- function(actions) {
+  kind <- names(actions[[1L]])
+  if (
+    length(kind) != 1L ||
+      !kind %in% c("add", "remove", "cdc") ||
+      !purrr::every(actions, \(action) identical(names(action), kind))
+  ) {
+    return(actions)
+  }
+  rows <- purrr::map(actions, 1L)
+  fields <- names(rows[[1L]])
+  if (
+    !length(fields) ||
+      anyDuplicated(fields) ||
+      !purrr::every(rows, \(row) identical(names(row), fields))
+  ) {
+    return(actions)
+  }
+  columns <- purrr::list_transpose(rows, template = fields, simplify = FALSE)
+  data <- tibble::new_tibble(
+    purrr::map(columns, log_column),
+    nrow = length(rows)
   )
+  tibble::new_tibble(stats::setNames(list(data), kind), nrow = length(rows))
+}
+
+log_json_lines <- function(actions) {
+  actions <- unname(actions)
+  # Transposing a handful of rows costs more than encoding them directly.
+  if (length(actions) >= 16L) actions <- log_action_rows(actions)
+  as.character(encode_json(actions, collapse = FALSE))
 }
 
 # Encode the protocol and metadata lines that begin a snapshot commit.
@@ -38,13 +77,13 @@ synthetic_log_header <- function(
 ) {
   if (identical(response_format, "delta")) {
     c(
-      log_json_line(list(protocol = protocol$deltaProtocol %||% protocol)),
-      log_json_line(list(metaData = metadata$deltaMetadata %||% metadata))
+      encode_json(list(protocol = protocol$deltaProtocol %||% protocol)),
+      encode_json(list(metaData = metadata$deltaMetadata %||% metadata))
     )
   } else {
     c(
-      log_json_line(list(protocol = parquet_protocol_action(protocol))),
-      log_json_line(list(
+      encode_json(list(protocol = parquet_protocol_action(protocol))),
+      encode_json(list(
         metaData = parquet_metadata_action(metadata, operation)
       ))
     )
@@ -87,6 +126,11 @@ prepare_log <- function(write) {
   })
 }
 
+# Numeric bounds and integer wire versions must share keys regardless of scipen.
+cdf_version_key <- function(version) {
+  sprintf("%.0f", version)
+}
+
 # Change data feed: the kernel's TableChanges reads a real multi-version log,
 # so this writes one commit per version across the observed `[start, end]` range
 # (including interior versions with no changes). The protocol goes in the first
@@ -94,7 +138,7 @@ prepare_log <- function(write) {
 # derives `_commit_timestamp` from it). When the range does not start at 0 a
 # fake checkpoint at `{start-1}` lets the kernel begin there without earlier
 # commits.
-# `by_version` is keyed by as.character(version) ->
+# `by_version` is keyed by cdf_version_key(version) ->
 # list(timestamp_ms=, actions=list(...)); `protocol` is pre-unwrapped.
 write_cdf_log <- function(
   log_dir,
@@ -107,12 +151,10 @@ write_cdf_log <- function(
     write_fake_checkpoint(log_dir, start_version - 1)
   }
 
-  purrr::walk(seq.int(start_version, end_version), function(version) {
-    version_data <- by_version[[as.character(version)]]
-    if (is.null(version_data)) {
-      version_data <- list(actions = list(), timestamp_ms = NULL)
-    }
-    actions <- version_data$actions
+  versions <- seq.int(start_version, end_version)
+  commits <- by_version[cdf_version_key(versions)]
+  purrr::walk2(versions, commits, function(version, version_data) {
+    actions <- version_data$actions %||% list()
 
     if (version == start_version) {
       actions <- c(list(list(protocol = protocol)), actions)
@@ -136,7 +178,7 @@ cdf_commit_name <- function(version) {
 # deliberately create an empty commit so the synthetic log has no version gaps.
 write_cdf_commit <- function(log_dir, version, actions, timestamp_ms = NULL) {
   commit <- fs::path(log_dir, cdf_commit_name(version))
-  writeLines(purrr::map_chr(actions, log_json_line), commit, useBytes = TRUE)
+  writeLines(log_json_lines(actions), commit, useBytes = TRUE)
 
   if (length(timestamp_ms) == 1L && is.finite(timestamp_ms)) {
     timestamp <- as.POSIXct(

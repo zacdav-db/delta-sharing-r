@@ -80,6 +80,33 @@ test_that("protocol JSON is always parsed as text", {
   )
 })
 
+test_that("discovery, snapshot and change reads stop on a cycle of page tokens", {
+  client <- test_client()
+  table <- client$table("sales.default.loop")
+  requests <- list(
+    list_shares = client$list_shares,
+    read = table$snapshot(response_format = "delta")$to_tibble,
+    changes = table$changes(starting_version = 1)$to_tibble
+  )
+  for (operation in names(requests)) {
+    responses <- purrr::map(c("a", "b", "a"), function(token) {
+      cursor <- list(nextPageToken = token)
+      if (operation == "list_shares") {
+        httr2::response_json(body = c(list(items = list()), cursor))
+      } else {
+        httr2::response_json(body = list(endStreamAction = cursor))
+      }
+    })
+    httr2::local_mocked_responses(responses)
+    error <- expect_error(
+      requests[[operation]](),
+      class = "delta_sharing_protocol_error"
+    )
+    expect_identical(error$operation, operation)
+    expect_match(conditionMessage(error), "repeated", fixed = TRUE)
+  }
+})
+
 test_that("invalid discovery JSON becomes a protocol error", {
   response <- httr2::response(
     200,
