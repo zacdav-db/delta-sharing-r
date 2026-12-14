@@ -43,7 +43,7 @@ parquet_metadata_action <- function(metadata, operation) {
 
 # Synthesize a flat `add` from a parquet file wrapper.
 parquet_add_action <- function(file, operation) {
-  url <- file$url
+  url <- if (is_json_object(file)) file[["url"]]
   if (!is_scalar_character(url)) {
     abort(
       "A parquet file action is missing its URL.",
@@ -54,7 +54,7 @@ parquet_add_action <- function(file, operation) {
   add <- list(
     path = url,
     partitionValues = as_json_map(file$partitionValues),
-    size = file$size,
+    size = file[["size"]],
     modificationTime = 0L,
     dataChange = TRUE
   )

@@ -3,18 +3,9 @@
 # the table's session cache, writes a synthetic `_delta_log`, and hands the
 # local path to the native kernel scan.
 
-# Query pages carry their cursor in an optional final NDJSON action.
-query_page <- function(req, operation) {
-  resp <- httr2::req_perform(req)
-  actions <- parse_ndjson_response(resp, operation)
-  list(
-    items = actions,
-    nextPageToken = find_next_page_token(actions, operation)
-  )
-}
-
 # Fetch every Query Table page before starting one read-wide download pool.
 sharing_query_snapshot <- function(profile, auth, identifier, spec, format) {
+  version <- spec$version
   pages <- collect_pages("read", function(page_token) {
     req <- sharing_request(
       profile,
@@ -27,15 +18,29 @@ sharing_query_snapshot <- function(profile, auth, identifier, spec, format) {
       `delta-sharing-capabilities` = capability_header(format)
     )
     req <- httr2::req_body_json(req, query_body(spec, page_token))
-    query_page(req, "read")
+    resp <- httr2::req_perform(req)
+    # Some providers omit the header. When present it must identify the
+    # requested snapshot, or the same snapshot as the previous pages.
+    if (!is.null(httr2::resp_header(resp, "delta-table-version"))) {
+      returned <- parse_version_header(resp, "read")
+      if (is_nonnegative_whole(version) && version != returned) {
+        abort(
+          "The server returned a different snapshot version.",
+          type = "protocol",
+          operation = "read"
+        )
+      }
+      version <<- returned
+    }
+    parse_ndjson_response(resp, "read")
   })
 
   actions <- purrr::list_c(pages)
   protocol <- NULL
   metadata <- NULL
   for (action in actions) {
-    protocol <- action$protocol %||% protocol
-    metadata <- action$metaData %||% action$metadata %||% metadata
+    protocol <- action[["protocol"]] %||% protocol
+    metadata <- action[["metaData"]] %||% action[["metadata"]] %||% metadata
   }
 
   if (is.null(protocol) || is.null(metadata)) {
@@ -171,7 +176,7 @@ sharing_query_changes <- function(
         for_cdf = TRUE
       )
     )
-    query_page(req, "changes")
+    parse_ndjson_response(httr2::req_perform(req), "changes")
   })
   parsed <- parse_cdf_actions(
     purrr::list_c(pages),
@@ -194,34 +199,6 @@ sharing_query_changes <- function(
   )
 }
 
-# EndStreamAction is optional, but servers use it for pagination and failures.
-find_next_page_token <- function(actions, operation) {
-  action <- purrr::detect(
-    actions,
-    function(action) !is.null(action$endStreamAction),
-    .dir = "backward"
-  )
-  terminal <- action$endStreamAction
-  status <- terminal$httpStatusErrorCode
-  message <- terminal$errorMessage
-  if (
-    is_nonnegative_whole(status) &&
-      status >= 400 &&
-      !is_scalar_character(message)
-  ) {
-    message <- paste("HTTP", status)
-  }
-  if (is_scalar_character(message)) {
-    abort(
-      "The server ended the query with an error: {message}",
-      type = "protocol",
-      operation = operation,
-      status_code = status
-    )
-  }
-  terminal[["nextPageToken"]]
-}
-
 # Validate the entire response before staging any data. Keep the original
 # action order so that file actions can be inserted alongside metadata.
 parse_cdf_actions <- function(actions, start_version, end_version) {
@@ -234,11 +211,11 @@ parse_cdf_actions <- function(actions, start_version, end_version) {
   }
   protocol_action <- purrr::detect(
     actions,
-    function(action) !is.null(action$protocol),
+    function(action) !is.null(action[["protocol"]]),
     .dir = "backward"
   )
-  protocol <- protocol_action$protocol$deltaProtocol %||%
-    protocol_action$protocol
+  protocol <- protocol_action[["protocol"]]
+  protocol <- protocol[["deltaProtocol"]] %||% protocol
   if (is.null(protocol)) {
     abort(
       "The change data feed response did not include a protocol.",
@@ -248,10 +225,10 @@ parse_cdf_actions <- function(actions, start_version, end_version) {
   }
   # Preserve the protocol error class for callers handling missing versions.
   entries <- lapply(actions, function(action) {
-    metadata <- action$metaData %||% action$metadata
+    metadata <- action[["metaData"]] %||% action[["metadata"]]
     if (!is.null(metadata)) {
       # Some servers omit the version of metadata valid at the lower bound.
-      version <- metadata$version %||% start_version
+      version <- metadata[["version"]] %||% start_version
       if (is.null(version)) {
         abort(
           "Timestamp-bounded change metadata did not include its version.",
@@ -261,11 +238,12 @@ parse_cdf_actions <- function(actions, start_version, end_version) {
       }
       return(list(
         version = version,
-        action = list(metaData = metadata$deltaMetadata %||% metadata)
+        action = list(metaData = metadata[["deltaMetadata"]] %||% metadata)
       ))
     }
-    if (!is.null(action$file)) {
-      return(list(version = action$file$version, file = action$file))
+    file <- action[["file"]]
+    if (!is.null(file)) {
+      return(list(version = file[["version"]], file = file))
     }
   })
   entries <- purrr::compact(entries)

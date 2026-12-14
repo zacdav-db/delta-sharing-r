@@ -224,6 +224,36 @@ test_that("failed format negotiation is not cached", {
   expect_identical(state$requests, 2L)
 })
 
+test_that("metadata and format negotiation reject a terminal stream error", {
+  response <- delta_metadata_response()
+  response$body <- c(
+    response$body,
+    charToRaw('\n{"endStreamAction":{"errorMessage":"metadata failed"}}')
+  )
+  httr2::local_mocked_responses(list(
+    response,
+    response,
+    delta_metadata_response(capabilities = "responseformat=parquet")
+  ))
+  profile <- test_profile()
+  auth <- sharing_auth_context(profile)
+  identifier <- sharing_table_identifier("sales.default.orders")
+  expect_error(
+    sharing_table_metadata(profile, auth, identifier),
+    "metadata failed",
+    class = "delta_sharing_protocol_error"
+  )
+  expect_error(
+    resolve_query_format(profile, auth, identifier, "auto"),
+    "metadata failed",
+    class = "delta_sharing_protocol_error"
+  )
+  expect_identical(
+    resolve_query_format(profile, auth, identifier, "auto"),
+    "parquet"
+  )
+})
+
 test_that("metadata parsing warms automatic format negotiation", {
   profile <- test_profile()
   auth <- sharing_auth_context(profile)
@@ -309,6 +339,10 @@ test_that("metadata protocol validation rejects invalid wire responses", {
     "{not-json",
     '[{"protocol":{}}]',
     '{"protocol":{}},{"metaData":{}}',
+    '{"protocol":{"deltaProtocol":false}}',
+    '{"metaData":{"deltaMetadata":"invalid"}}',
+    '{"file":{},"metaData":{}}',
+    '{"file":{"id":"a"},"file":{"id":"b"}}',
     '{"endStreamAction":true}',
     '{"file":"invalid"}',
     '{"metaData":1}'
@@ -326,6 +360,13 @@ test_that("metadata protocol validation rejects invalid wire responses", {
   expect_equal(
     parse_ndjson_lines('{"a":1}\n\n {"b":[2,3]}\n', "metadata"),
     list(list(a = 1L), list(b = list(2L, 3L)))
+  )
+  expect_length(
+    parse_ndjson_lines(
+      '{"file":null,"protocol":{"minReaderVersion":1}}',
+      "read"
+    ),
+    1L
   )
 })
 

@@ -138,7 +138,7 @@ cdfx_actions <- function(name, start_version, end_version) {
     ) |>
     purrr::list_flatten()
 
-  c(lines, wire_actions, list(list(endStreamAction = list())))
+  c(lines, wire_actions, list(list(endStreamAction = as_json_map(NULL))))
 }
 
 cdfx_table <- function(name, actions) {

@@ -56,6 +56,9 @@ resolve_query_format <- function(profile, auth, identifier, requested) {
     return(cached)
   }
   resp <- fetch_metadata(profile, auth, identifier)
+  # A successful HTTP status can still carry a terminal error. Never cache
+  # a format negotiated by a failed request.
+  if (httr2::resp_has_body(resp)) parse_ndjson_response(resp, "read")
   caps <- httr2::resp_header(resp, "delta-sharing-capabilities") %||% ""
   delta <- grepl(
     "(^|;)\\s*responseformat\\s*=\\s*delta\\s*(;|$)",
@@ -142,29 +145,81 @@ print.delta_sharing_schema <- function(x, ...) {
 }
 
 parse_ndjson_response <- function(resp, operation) {
-  if (!httr2::resp_has_body(resp)) {
+  actions <- if (httr2::resp_has_body(resp)) {
+    parse_ndjson_lines(httr2::resp_body_string(resp), operation)
+  }
+  if (!length(actions)) {
     abort(
       "The server returned an empty action stream.",
       type = "protocol",
       operation = operation
     )
   }
-  parse_ndjson_lines(httr2::resp_body_string(resp), operation)
+  list(
+    items = actions,
+    nextPageToken = find_next_page_token(actions, operation)
+  )
+}
+
+# All action streams can fail after HTTP headers have been sent. Only query
+# responses use the optional cursor, but metadata must check errors too.
+find_next_page_token <- function(actions, operation) {
+  index <- purrr::detect_index(actions, \(x) !is.null(x[["endStreamAction"]]))
+  if (index == 0L) return(NULL)
+  terminal <- actions[[index]][["endStreamAction"]]
+  status <- terminal[["httpStatusErrorCode"]]
+  message <- terminal[["errorMessage"]] %||% ""
+  if (
+    index != length(actions) ||
+      (!is.null(status) && !is_nonnegative_whole(status)) ||
+      (!identical(message, "") && !is_scalar_character(message))
+  ) {
+    abort(
+      "The server returned an invalid end-of-stream action.",
+      type = "protocol",
+      operation = operation
+    )
+  }
+  if (!is.null(status) && status >= 400 && !nzchar(message)) {
+    message <- paste("HTTP", status)
+  }
+  if (nzchar(message)) {
+    abort(
+      "The server ended the query with an error: {message}",
+      type = "protocol",
+      operation = operation,
+      status_code = status
+    )
+  }
+  terminal[["nextPageToken"]]
 }
 
 # Check known envelopes before accessing their fields. Providers can include
 # other action types or null placeholders for actions absent from a line.
 is_stream_action <- function(action) {
   if (!is_json_object(action)) return(FALSE)
-  for (key in names(action)) {
+  if (length(action) > 1L && anyDuplicated(names(action))) return(FALSE)
+  seen <- FALSE
+  for (i in seq_along(action)) {
+    key <- names(action)[[i]]
+    value <- action[[i]]
     if (
-      key %in%
-        c("protocol", "metaData", "metadata", "file", "endStreamAction") &&
-        !is.null(action[[key]]) &&
-        !is.list(action[[key]])
+      is.null(value) ||
+        !key %in%
+          c("protocol", "metaData", "metadata", "file", "endStreamAction")
     ) {
-      return(FALSE)
+      next
     }
+    if (seen || !is_json_object(value)) return(FALSE)
+    if (key == "file" && !length(value)) return(FALSE)
+    nested <- switch(
+      key,
+      protocol = value[["deltaProtocol"]],
+      metaData = ,
+      metadata = value[["deltaMetadata"]]
+    )
+    if (!is.null(nested) && !is_json_object(nested)) return(FALSE)
+    seen <- TRUE
   }
   TRUE
 }
@@ -206,17 +261,18 @@ wire_character_vector <- function(x) {
 
 # Extract protocol and metadata actions from the metadata NDJSON body.
 parse_table_actions <- function(resp, operation) {
-  actions <- parse_ndjson_response(resp, operation)
+  actions <- parse_ndjson_response(resp, operation)$items
 
   protocol <- NULL
   metadata <- NULL
   response_format <- "parquet"
   for (action in actions) {
-    if (!is.null(action$protocol)) {
-      p <- action$protocol
-      if (!is.null(p$deltaProtocol)) {
+    p <- action[["protocol"]]
+    m <- action[["metaData"]] %||% action[["metadata"]]
+    if (!is.null(p)) {
+      dp <- p[["deltaProtocol"]]
+      if (!is.null(dp)) {
         response_format <- "delta"
-        dp <- p$deltaProtocol
         protocol <- list(
           response_format = "delta",
           min_reader_version = wire_integer(dp$minReaderVersion),
@@ -233,10 +289,9 @@ parse_table_actions <- function(resp, operation) {
           writer_features = character(0)
         )
       }
-    } else if (!is.null(action$metaData) || !is.null(action$metadata)) {
-      m <- action$metaData %||% action$metadata
-      envelope <- m$deltaMetadata %||% m
-      if (!is.null(m$deltaMetadata)) response_format <- "delta"
+    } else if (!is.null(m)) {
+      envelope <- m[["deltaMetadata"]] %||% m
+      if (!is.null(m[["deltaMetadata"]])) response_format <- "delta"
       metadata <- list(
         id = envelope$id %||% NA_character_,
         name = envelope$name %||% NA_character_,

@@ -77,8 +77,8 @@ synthetic_log_header <- function(
 ) {
   if (identical(response_format, "delta")) {
     c(
-      encode_json(list(protocol = protocol$deltaProtocol %||% protocol)),
-      encode_json(list(metaData = metadata$deltaMetadata %||% metadata))
+      encode_json(list(protocol = protocol[["deltaProtocol"]] %||% protocol)),
+      encode_json(list(metaData = metadata[["deltaMetadata"]] %||% metadata))
     )
   } else {
     c(
@@ -94,9 +94,9 @@ synthetic_log_header <- function(
 # Parquet format: synthesize a flat `add` from the sharing file fields.
 synthetic_file_action <- function(file, response_format, operation) {
   if (identical(response_format, "delta")) {
-    file$deltaSingleAction %||% file
+    file[["deltaSingleAction"]] %||% file
   } else {
-    list(add = parquet_add_action(file$file %||% file, operation))
+    list(add = parquet_add_action(file[["file"]] %||% file, operation))
   }
 }
 

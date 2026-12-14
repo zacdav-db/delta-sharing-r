@@ -225,6 +225,77 @@ test_that("a malformed later page removes incomplete snapshot staging", {
   expect_setequal(roots_after, roots_before)
 })
 
+test_that("malformed file actions cannot silently return a partial snapshot", {
+  for (bad in list(
+    list(),
+    as_json_map(NULL),
+    list(version = 2),
+    list(deltaSingleAction = list(add = "invalid")),
+    list(
+      deltaSingleAction = list(add = list(path = "a"), cdc = list(path = "b"))
+    )
+  )) {
+    actions <- local_snapshot_actions()
+    actions[[length(actions)]] <- list(file = bad)
+    httr2::local_mocked_responses(list(httr2::response(
+      200,
+      body = charToRaw(ndjson_body(actions))
+    )))
+    table <- test_client()$table("sales.default.incomplete")
+    expect_error(
+      table$snapshot(response_format = "delta")$to_tibble(),
+      class = "delta_sharing_protocol_error"
+    )
+    expect_length(fs::dir_ls(table$cache_path, all = TRUE), 0L)
+  }
+})
+
+test_that("a blank continuation page cannot truncate a snapshot", {
+  first <- c(
+    local_snapshot_actions(),
+    list(list(endStreamAction = list(nextPageToken = "second")))
+  )
+  httr2::local_mocked_responses(list(
+    httr2::response(200, body = charToRaw(ndjson_body(first))),
+    httr2::response(200, body = charToRaw(" \r\n\t"))
+  ))
+  table <- test_client()$table("sales.default.blank_page")
+  expect_error(
+    table$snapshot(response_format = "delta")$to_tibble(),
+    "empty action stream",
+    class = "delta_sharing_protocol_error"
+  )
+  expect_length(fs::dir_ls(table$cache_path, all = TRUE), 0L)
+})
+
+test_that("inconsistent snapshot versions fail before staging", {
+  actions <- local_snapshot_actions()
+  first <- c(
+    actions[-length(actions)],
+    list(list(endStreamAction = list(nextPageToken = "second")))
+  )
+  response <- function(items, version) {
+    httr2::response(
+      200,
+      headers = list(`delta-table-version` = version),
+      body = charToRaw(ndjson_body(items))
+    )
+  }
+  httr2::local_mocked_responses(list(
+    response(first, "10"),
+    response(actions[length(actions)], "11"),
+    response(actions, "11")
+  ))
+  table <- test_client()$table("sales.default.crossed_versions")
+  for (version in list(NULL, 10)) {
+    expect_error(
+      table$snapshot(version = version, response_format = "delta")$to_tibble(),
+      class = "delta_sharing_protocol_error"
+    )
+    expect_length(fs::dir_ls(table$cache_path, all = TRUE), 0L)
+  }
+})
+
 test_that("snapshot responses require protocol and metadata", {
   httr2::local_mocked_responses(function(req) {
     httr2::response(

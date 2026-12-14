@@ -414,3 +414,25 @@ test_that("an end stream error status alone stops a query", {
     "read"
   ))
 })
+
+test_that("malformed or misplaced terminal actions cannot hide a query failure", {
+  for (terminal in list(
+    list(httpStatusErrorCode = "503"),
+    list(errorMessage = list("failed"))
+  )) {
+    expect_error(
+      find_next_page_token(list(list(endStreamAction = terminal)), "changes"),
+      class = "delta_sharing_protocol_error"
+    )
+  }
+  expect_error(
+    find_next_page_token(
+      list(
+        list(endStreamAction = list(errorMessage = "failed")),
+        list(endStreamAction = list(nextPageToken = "next"))
+      ),
+      "changes"
+    ),
+    class = "delta_sharing_protocol_error"
+  )
+})

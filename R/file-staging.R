@@ -27,11 +27,28 @@ table_download_cache <- function(profile, identifier) {
   fs::path_real(path)
 }
 
-# Identify which Delta action contains the shared file metadata.
-delta_file_field <- function(action) {
-  for (field in c("add", "remove", "cdc")) {
-    if (!is.null(action[[field]])) return(field)
+# A file record must identify one action. Otherwise Kernel can ignore a
+# malformed line and return a plausible but incomplete result.
+delta_file_field <- function(action, operation) {
+  if (is_json_object(action)) {
+    kinds <- c("add", "remove", "cdc", "commitInfo")
+    fields <- names(action)
+    if (length(fields) > 1L) {
+      fields <- fields[fields %in% kinds & !purrr::map_lgl(action, is.null)]
+    }
+    if (
+      length(fields) == 1L &&
+        fields %in% kinds &&
+        is_json_object(action[[fields]])
+    ) {
+      return(fields)
+    }
   }
+  abort(
+    "A shared file did not contain a valid Delta action.",
+    type = "protocol",
+    operation = operation
+  )
 }
 
 staged_asset <- function(kind, id, url, size = NULL, operation = "read") {
@@ -70,16 +87,24 @@ check_asset_size <- function(expected, size, operation) {
 # Normalize the action once and retain its asset names for the local log.
 plan_staged_file <- function(file, response_format, operation) {
   action <- synthetic_file_action(file, response_format, operation)
-  field <- delta_file_field(action)
-  if (is.null(field)) {
+  field <- delta_file_field(action, operation)
+  if (field == "commitInfo") {
     return(list(action = action, assets = list()))
   }
   data <- action[[field]]
+  dv <- data[["deletionVector"]]
+  if (!is.null(dv) && !is_json_object(dv)) {
+    abort(
+      "A shared file contains an invalid deletion vector.",
+      type = "protocol",
+      operation = operation
+    )
+  }
   action_size <- data[["size"]]
   asset <- staged_asset(
     "data",
-    file$id,
-    data$path,
+    file[["id"]],
+    data[["path"]],
     file[["size"]] %||% action_size,
     operation
   )
@@ -88,16 +113,15 @@ plan_staged_file <- function(file, response_format, operation) {
   }
   assets <- list(asset)
 
-  dv <- data$deletionVector
-  if (identical(dv$storageType, "p")) {
+  if (identical(dv[["storageType"]], "p")) {
     # sizeInBytes describes one bitmap payload, not its containing DV file.
     assets[[2L]] <- staged_asset(
       "deletion-vector",
-      file$deletionVectorFileId,
-      dv$pathOrInlineDv,
+      file[["deletionVectorFileId"]],
+      dv[["pathOrInlineDv"]],
       operation = operation
     )
-  } else if (identical(dv$storageType, "u")) {
+  } else if (identical(dv[["storageType"]], "u")) {
     abort(
       "A change file used a relative deletion vector that was not signed by the server.",
       type = "unsupported",
@@ -338,7 +362,7 @@ stage_file_wrappers <- function(
     }
     entry <- plan$action[[plan$field]]
     entry$path <- staged$urls[[start]]
-    if (plan$field == "add" && is.null(entry$size)) {
+    if (plan$field == "add" && is.null(entry[["size"]])) {
       entry$size <- staged$sizes[[start]]
     }
     if (length(plan$assets) == 2L) {
