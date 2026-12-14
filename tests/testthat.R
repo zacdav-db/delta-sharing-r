@@ -1,4 +1,1 @@
-library(testthat)
-library(delta.sharing)
-
-test_check("delta.sharing")
+testthat::test_check("delta.sharing")

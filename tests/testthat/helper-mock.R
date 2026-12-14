@@ -1,21 +1,20 @@
 # Shared helpers for tests that mock the Delta Sharing REST API with httr2.
 
-test_profile <- function() {
-  sharing_profile_parse(list(
+test_profile_source <- function() {
+  list(
     shareCredentialsVersion = 2,
     type = "bearer_token",
     endpoint = "https://sharing.example.test/api",
     bearerToken = "tok"
-  ))
+  )
+}
+
+test_profile <- function() {
+  sharing_profile_parse(test_profile_source())
 }
 
 test_client <- function() {
-  SharingClient$new(list(
-    shareCredentialsVersion = 2,
-    type = "bearer_token",
-    endpoint = "https://sharing.example.test/api",
-    bearerToken = "tok"
-  ))
+  sharing_client(test_profile_source())
 }
 
 fixture_table <- function(name) {
