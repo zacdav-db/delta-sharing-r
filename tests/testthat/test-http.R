@@ -47,6 +47,39 @@ test_that("HTTP failures retain httr2's class and provider message", {
   expect_match(conditionMessage(condition), "expired", fixed = TRUE)
 })
 
+test_that("a bodyless HEAD failure retains the HTTP status", {
+  httr2::local_mocked_responses(list(httr2::response(404)))
+  expect_error(
+    test_client()$table("sales.default.missing")$version(),
+    class = "httr2_http_404"
+  )
+})
+
+test_that("table paths encode each literal name as one URL segment", {
+  httr2::local_mocked_responses(function(req) {
+    expect_identical(
+      req$url,
+      paste0(
+        "https://sharing.example.test/api/shares/a%2Fb/schemas/x%20y/",
+        "tables/c%252F%3F%23%2B%C3%A9"
+      )
+    )
+    httr2::response(200, headers = list(`delta-table-version` = "9"))
+  })
+  table <- test_client()$table("c%2F?#+\u00e9", schema = "x y", share = "a/b")
+  expect_equal(table$version(), 9)
+})
+
+test_that("protocol JSON is always parsed as text", {
+  path <- withr::local_tempfile()
+  writeLines('{"items":[{"name":"local"}]}', path)
+  response <- httr2::response(200, body = charToRaw(path))
+  expect_error(
+    discovery_body(response, "list_shares"),
+    class = "delta_sharing_protocol_error"
+  )
+})
+
 test_that("invalid discovery JSON becomes a protocol error", {
   response <- httr2::response(
     200,

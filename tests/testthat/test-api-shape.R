@@ -182,6 +182,10 @@ test_that("client printing redacts endpoint user information", {
   expect_false(grepl("secret", output, fixed = TRUE))
   expect_false(grepl("access_token", output, fixed = TRUE))
   expect_false(grepl("fragment", output, fixed = TRUE))
+  expect_identical(
+    redact_endpoint("https://user:p@ss@sharing.example.test/api?token=x"),
+    "https://sharing.example.test/api"
+  )
 })
 
 test_that("base readers require a concrete stream implementation", {

@@ -32,9 +32,7 @@ capability_header <- function(response_format = "auto", for_cdf = FALSE) {
   )
 }
 
-# Resolve "auto" to a single concrete format by asking the metadata endpoint
-# (which accepts both) and reading the format the server chose from its
-# response capabilities header. delta/parquet are returned unchanged.
+# Length prefixes keep components containing separators unambiguous.
 table_cache_key <- function(identifier) {
   parts <- purrr::map_chr(
     c("share", "schema", "table"),
@@ -43,37 +41,28 @@ table_cache_key <- function(identifier) {
   paste0(nchar(parts, type = "bytes"), ":", parts, collapse = "|")
 }
 
-cached_response_format <- function(auth, identifier) {
-  auth$response_format_cache[[table_cache_key(identifier)]]
-}
-
 remember_response_format <- function(auth, identifier, response_format) {
   auth$response_format_cache[[table_cache_key(identifier)]] <- response_format
   response_format
 }
 
-resolve_query_format <- function(
-  profile,
-  auth,
-  identifier,
-  requested
-) {
+# Resolve "auto" from the response capabilities header once per table.
+resolve_query_format <- function(profile, auth, identifier, requested) {
   if (!identical(requested, "auto")) {
     return(requested)
   }
-  cached <- cached_response_format(auth, identifier)
+  cached <- auth$response_format_cache[[table_cache_key(identifier)]]
   if (!is.null(cached)) {
     return(cached)
   }
-  req <- metadata_request(profile, auth, identifier, "auto")
-  resp <- httr2::req_perform(req)
+  resp <- fetch_metadata(profile, auth, identifier)
   caps <- httr2::resp_header(resp, "delta-sharing-capabilities") %||% ""
-  resolved <- if (grepl("responseformat=delta", caps, fixed = TRUE)) {
-    "delta"
-  } else {
-    "parquet"
-  }
-  remember_response_format(auth, identifier, resolved)
+  delta <- grepl(
+    "(^|;)\\s*responseformat\\s*=\\s*delta\\s*(;|$)",
+    caps,
+    ignore.case = TRUE
+  )
+  remember_response_format(auth, identifier, if (delta) "delta" else "parquet")
 }
 
 table_path <- function(identifier) {
@@ -87,27 +76,15 @@ table_path <- function(identifier) {
   )
 }
 
-metadata_request <- function(
-  profile,
-  auth,
-  identifier,
-  response_format = "auto"
-) {
-  req <- sharing_request(
-    profile,
-    auth,
-    c(table_path(identifier), "metadata"),
-    method = "GET"
-  )
-  httr2::req_headers(
-    req,
-    `delta-sharing-capabilities` = capability_header(response_format)
-  )
+fetch_metadata <- function(profile, auth, identifier) {
+  sharing_request(profile, auth, c(table_path(identifier), "metadata")) |>
+    httr2::req_headers(`delta-sharing-capabilities` = capability_header()) |>
+    httr2::req_perform()
 }
 
 parse_version_header <- function(resp, operation) {
   value <- as.numeric(httr2::resp_header(resp, "delta-table-version"))
-  if (!rlang::is_scalar_integerish(value, finite = TRUE) || value < 0) {
+  if (!is_nonnegative_whole(value)) {
     abort(
       "The server did not return a valid table version.",
       type = "protocol",
@@ -164,6 +141,17 @@ print.delta_sharing_schema <- function(x, ...) {
   invisible(x)
 }
 
+parse_ndjson_response <- function(resp, operation) {
+  if (!httr2::resp_has_body(resp)) {
+    abort(
+      "The server returned an empty action stream.",
+      type = "protocol",
+      operation = operation
+    )
+  }
+  parse_ndjson_lines(httr2::resp_body_string(resp), operation)
+}
+
 # Parse one buffered NDJSON page as a JSON array, ignoring empty lines.
 parse_ndjson_lines <- function(text, operation) {
   lines <- strsplit(text, "\n", fixed = TRUE)[[1L]]
@@ -171,25 +159,14 @@ parse_ndjson_lines <- function(text, operation) {
   if (length(lines) == 0L) {
     return(list())
   }
-  parsed <- tryCatch(
-    jsonlite::fromJSON(
-      paste0("[", paste(lines, collapse = ","), "]"),
-      simplifyVector = FALSE
-    ),
-    error = function(cnd) {
-      abort(
-        "The server returned an invalid metadata line.",
-        type = "protocol",
-        operation = operation
-      )
-    }
+  message <- "The server returned an invalid action line."
+  parsed <- parse_protocol_json(
+    paste0("[", paste(lines, collapse = ","), "]"),
+    message,
+    operation
   )
-  if (!purrr::every(parsed, is.list)) {
-    abort(
-      "The server returned an invalid metadata line.",
-      type = "protocol",
-      operation = operation
-    )
+  if (!purrr::every(parsed, is_json_object)) {
+    abort(message, type = "protocol", operation = operation)
   }
   parsed
 }
@@ -209,8 +186,7 @@ wire_character_vector <- function(x) {
 
 # Extract protocol and metadata actions from the metadata NDJSON body.
 parse_table_actions <- function(resp, operation) {
-  text <- httr2::resp_body_string(resp)
-  actions <- parse_ndjson_lines(text, operation)
+  actions <- parse_ndjson_response(resp, operation)
 
   protocol <- NULL
   metadata <- NULL
@@ -238,8 +214,8 @@ parse_table_actions <- function(resp, operation) {
         )
       }
     } else if (!is.null(action$metaData) || !is.null(action$metadata)) {
-      m <- if (!is.null(action$metaData)) action$metaData else action$metadata
-      envelope <- if (!is.null(m$deltaMetadata)) m$deltaMetadata else m
+      m <- action$metaData %||% action$metadata
+      envelope <- m$deltaMetadata %||% m
       if (!is.null(m$deltaMetadata)) response_format <- "delta"
       metadata <- list(
         id = envelope$id %||% NA_character_,
@@ -286,34 +262,31 @@ sharing_table_version <- function(profile, auth, identifier) {
   parse_version_header(resp, "table_version")
 }
 
-sharing_table_protocol <- function(profile, auth, identifier) {
-  req <- metadata_request(profile, auth, identifier)
-  resp <- httr2::req_perform(req)
-  parsed <- parse_table_actions(resp, "table_protocol")
+fetch_table_actions <- function(profile, auth, identifier, operation) {
+  resp <- fetch_metadata(profile, auth, identifier)
+  parsed <- parse_table_actions(resp, operation)
+  if (operation == "table_metadata") {
+    parsed$table_version <- parse_version_header(resp, operation)
+  }
   remember_response_format(auth, identifier, parsed$response_format)
+  parsed
+}
+
+sharing_table_protocol <- function(profile, auth, identifier) {
+  parsed <- fetch_table_actions(profile, auth, identifier, "table_protocol")
   structure(parsed$protocol, class = c("delta_sharing_protocol", "list"))
 }
 
 sharing_table_metadata <- function(profile, auth, identifier) {
-  req <- metadata_request(profile, auth, identifier)
-  resp <- httr2::req_perform(req)
-  version <- parse_version_header(resp, "table_metadata")
-  parsed <- parse_table_actions(resp, "table_metadata")
-  remember_response_format(auth, identifier, parsed$response_format)
+  parsed <- fetch_table_actions(profile, auth, identifier, "table_metadata")
   structure(
-    c(
-      list(table_version = version, response_format = parsed$response_format),
-      parsed$metadata
-    ),
+    c(parsed[c("table_version", "response_format")], parsed$metadata),
     class = c("delta_sharing_metadata", "list")
   )
 }
 
 sharing_table_schema <- function(profile, auth, identifier) {
-  req <- metadata_request(profile, auth, identifier)
-  resp <- httr2::req_perform(req)
-  parsed <- parse_table_actions(resp, "table_schema")
-  remember_response_format(auth, identifier, parsed$response_format)
+  parsed <- fetch_table_actions(profile, auth, identifier, "table_schema")
   schema_string <- parsed$metadata$schema_string
   if (!is_scalar_character(schema_string)) {
     abort(

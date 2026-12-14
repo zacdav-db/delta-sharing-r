@@ -170,15 +170,17 @@ test_that("profile sources must be readable JSON objects", {
   missing <- fs::file_temp(ext = ".share")
   invalid <- fs::file_temp(ext = ".share")
   withr::defer(fs::file_delete(invalid))
-  writeLines("{not-json", invalid, useBytes = TRUE)
+  writeLines('{"bearerToken":"private-token",}', invalid, useBytes = TRUE)
 
   expect_error(
     sharing_profile_parse(missing),
     class = "delta_sharing_validation_error"
   )
-  expect_error(
-    sharing_profile_parse(invalid)
+  error <- expect_error(
+    sharing_profile_parse(invalid),
+    class = "delta_sharing_validation_error"
   )
+  expect_false(grepl("private-token", conditionMessage(error), fixed = TRUE))
   expect_error(
     sharing_profile_parse(42),
     class = "delta_sharing_validation_error"

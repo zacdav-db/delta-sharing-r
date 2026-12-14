@@ -107,17 +107,6 @@ local_file_url <- function(path) {
   httr2::url_build(parsed)
 }
 
-download_request <- function(url) {
-  httr2::request(url) |>
-    httr2::req_user_agent(user_agent()) |>
-    httr2::req_retry(
-      max_tries = 5,
-      is_transient = \(resp) {
-        httr2::resp_status(resp) %in% c(429, 500, 502, 503, 504)
-      }
-    )
-}
-
 # Download beside each target so publishing can use a same-filesystem rename.
 download_staged_assets <- function(assets, targets, concurrency) {
   if (length(assets) == 0L) {
@@ -179,7 +168,7 @@ download_staged_assets <- function(assets, targets, concurrency) {
     # Stop the queue on error, but retain completed results before rethrowing.
     responses <- httr2::req_perform_parallel(
       purrr::map(assets[remote_index], function(asset) {
-        download_request(asset$url)
+        base_request(asset$url)
       }),
       paths = temporary[remote_index],
       on_error = "return",

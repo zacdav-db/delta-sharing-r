@@ -20,20 +20,7 @@ read_profile <- function(source) {
       operation = "sharing_profile"
     )
   }
-  json <- read_file(source)
-  parsed <- jsonlite::fromJSON(json, simplifyVector = FALSE)
-  if (!is.list(parsed) || is.null(names(parsed))) {
-    abort(
-      "The profile must be one valid JSON object.",
-      type = "validation",
-      operation = "sharing_profile"
-    )
-  }
-  parsed
-}
-
-read_file <- function(path) {
-  path <- fs::path_expand(path)
+  path <- fs::path_expand(source)
   if (!fs::file_exists(path)) {
     abort(
       "The profile file {.path {path}} does not exist.",
@@ -41,7 +28,16 @@ read_file <- function(path) {
       operation = "sharing_profile"
     )
   }
-  readChar(path, fs::file_size(path), useBytes = TRUE)
+  # JSON parser diagnostics can quote credentials from a malformed profile.
+  parsed <- tryCatch(jsonlite::read_json(path), error = function(cnd) NULL)
+  if (!is_json_object(parsed)) {
+    abort(
+      "The profile must be one valid JSON object.",
+      type = "validation",
+      operation = "sharing_profile"
+    )
+  }
+  parsed
 }
 
 required_profile_field <- function(profile, name, label = name) {
@@ -52,10 +48,6 @@ required_profile_field <- function(profile, name, label = name) {
       operation = "sharing_profile"
     )
   }
-  profile[[name]]
-}
-
-optional_profile_field <- function(profile, name) {
   profile[[name]]
 }
 
@@ -97,7 +89,7 @@ parse_bearer_auth <- function(profile) {
   list(
     kind = "bearer_token",
     bearer_token = required_profile_field(profile, "bearerToken"),
-    expiration_time = optional_profile_field(profile, "expirationTime")
+    expiration_time = profile[["expirationTime"]]
   )
 }
 
@@ -109,7 +101,7 @@ parse_oauth_client_auth <- function(profile) {
     ),
     client_id = required_profile_field(profile, "clientId"),
     client_secret = required_profile_field(profile, "clientSecret"),
-    scope = optional_profile_field(profile, "scope")
+    scope = profile[["scope"]]
   )
 }
 
@@ -146,10 +138,10 @@ parse_private_key_auth <- function(profile) {
     client_id = required_profile_field(auth, "clientId", "auth.clientId"),
     issuer = required_profile_field(auth, "issuer", "auth.issuer"),
     audience = required_profile_field(auth, "audience", "auth.audience"),
-    scope = optional_profile_field(auth, "scope"),
-    private_key_file = optional_profile_field(key, "privateKeyFile"),
-    key_id = optional_profile_field(key, "keyId"),
-    algorithm = optional_profile_field(key, "algorithm")
+    scope = auth[["scope"]],
+    private_key_file = key[["privateKeyFile"]],
+    key_id = key[["keyId"]],
+    algorithm = key[["algorithm"]]
   )
 }
 

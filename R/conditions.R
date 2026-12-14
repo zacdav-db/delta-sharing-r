@@ -1,5 +1,5 @@
-# Typed conditions for the package, layered on cli/rlang. Every public-facing
-# error inherits from `delta_sharing_error`; a `type` selects the specific
+# Typed conditions for the package, layered on cli/rlang. Package-specific
+# errors inherit from `delta_sharing_error`; a `type` selects the specific
 # subclass. `cli::cli_abort()` does the formatting and captures the calling
 # frame, so messages support cli's inline markup (e.g. `{.arg x}`).
 

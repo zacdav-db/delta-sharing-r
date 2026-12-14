@@ -1,7 +1,7 @@
 # Remove credentials, query parameters, and fragments from a printed endpoint.
 redact_endpoint <- function(endpoint) {
-  endpoint <- sub("^([^:/?#]+://)[^/@]*@", "\\1", endpoint)
-  sub("[?#].*$", "", endpoint)
+  endpoint <- sub("[?#].*$", "", endpoint)
+  sub("^([^:/?#]+://)[^/]*@", "\\1", endpoint)
 }
 
 #' Create a Delta Sharing client

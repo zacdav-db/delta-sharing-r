@@ -266,6 +266,25 @@ test_that("format negotiation falls back to parquet", {
   )
 })
 
+test_that("format negotiation matches a complete response format capability", {
+  profile <- test_profile()
+  identifier <- sharing_table_identifier("sales.default.orders")
+  httr2::local_mocked_responses(list(
+    delta_metadata_response(
+      capabilities = "other=1; ResponseFormat = Delta ;x=2"
+    ),
+    delta_metadata_response(capabilities = "otherresponseformat=delta"),
+    delta_metadata_response(capabilities = "responseformat=deltax")
+  ))
+  for (format in c("delta", "parquet", "parquet")) {
+    auth <- sharing_auth_context(profile)
+    expect_identical(
+      resolve_query_format(profile, auth, identifier, "auto"),
+      format
+    )
+  }
+})
+
 test_that("metadata protocol validation rejects invalid wire responses", {
   invalid_version <- httr2::response(
     200,
@@ -288,6 +307,14 @@ test_that("metadata protocol validation rejects invalid wire responses", {
   )
   expect_error(
     parse_ndjson_lines("{not-json", "metadata"),
+    class = "delta_sharing_protocol_error"
+  )
+  expect_error(
+    parse_ndjson_lines('[{"protocol":{}}]', "metadata"),
+    class = "delta_sharing_protocol_error"
+  )
+  expect_error(
+    parse_table_actions(httr2::response(200), "metadata"),
     class = "delta_sharing_protocol_error"
   )
   expect_length(parse_ndjson_lines("\n \n", "metadata"), 0L)

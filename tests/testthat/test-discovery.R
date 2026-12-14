@@ -72,6 +72,42 @@ test_that("pagination follows nextPageToken across pages", {
   expect_equal(state$page, 2L)
 })
 
+test_that("pagination keeps escaped identifiers separate from cursor values", {
+  token <- "p+1/2?test=1&x=%"
+  httr2::local_mocked_responses(function(req) {
+    expect_match(req$url, "/shares/a%2Fb/schemas?", fixed = TRUE)
+    query <- httr2::url_parse(req$url)$query
+    expect_identical(query$maxResults, "500")
+    if (is.null(query$pageToken)) {
+      return(httr2::response_json(body = list(nextPageToken = token)))
+    }
+    expect_identical(query$pageToken, token)
+    httr2::response_json(body = list(items = list(list(name = "two"))))
+  })
+
+  expect_identical(test_client()$list_schemas("a/b")[[1L]]$name, "two")
+})
+
+test_that("discovery rejects malformed records and cursors", {
+  for (json in c(
+    "",
+    "42",
+    '{"items":[1]}',
+    '{"items":[[]]}',
+    '{"items":{"unexpected":{}}}',
+    '{"items":[],"nextPageToken":2}'
+  )) {
+    httr2::local_mocked_responses(list(httr2::response(
+      200,
+      body = charToRaw(json)
+    )))
+    expect_error(
+      test_client()$list_shares(),
+      class = "delta_sharing_protocol_error"
+    )
+  }
+})
+
 test_that("list_schemas scopes to a share", {
   client <- test_client()
   httr2::local_mocked_responses(mock_discovery)

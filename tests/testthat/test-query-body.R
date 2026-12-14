@@ -53,6 +53,28 @@ test_that("snapshot timestamps are formatted for the wire", {
   )
 })
 
+test_that("POSIXct bounds retain fractional seconds in UTC", {
+  start <- as.POSIXct("2026-01-01", tz = "UTC") + 0.123
+  end <- start + 0.000456
+  attr(start, "tzone") <- "Australia/Sydney"
+  expect_identical(
+    query_body(list(timestamp = start), NULL)$timestamp,
+    "2026-01-01T00:00:00.123Z"
+  )
+  query <- changes_query(
+    list(starting_timestamp = start, ending_timestamp = end),
+    NULL
+  )
+  expect_identical(query$startingTimestamp, "2026-01-01T00:00:00.123Z")
+  expect_identical(query$endingTimestamp, "2026-01-01T00:00:00.123456Z")
+  future <- as.POSIXct("2107-01-01", tz = "UTC") + 0.999999
+  expect_identical(format_timestamp(future), "2107-01-01T00:00:00.999999Z")
+  expect_identical(
+    format_timestamp("2026-01-01T00:00:00.120Z"),
+    "2026-01-01T00:00:00.120Z"
+  )
+})
+
 test_that("snapshot version and timestamp are both sent when supplied", {
   timestamp <- as.POSIXct("2026-01-01", tz = "UTC")
   body <- query_body(list(version = 3, timestamp = timestamp), NULL)
