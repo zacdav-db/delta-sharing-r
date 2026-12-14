@@ -143,6 +143,4 @@ its selected files have been staged locally.
 | `10,000,000` | `381 MiB` | `28.3 s` | `6.45 s` |
 
 Each end-to-end measurement includes the Delta Sharing request, local log
-construction, Delta Kernel scan, and `tibble` materialization. Reproduce the
-benchmark with
-[`bench/snapshot.R`](https://github.com/zacdav-db/delta-sharing-r/blob/main/bench/snapshot.R).
+construction, Delta Kernel scan, and `tibble` materialization.

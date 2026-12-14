@@ -12,7 +12,6 @@
 ^codecov\.yml$
 ^cran-comments\.md$
 ^coverage$
-^bench$
 ^design$
 ^tools$
 ^delta\.sharing_[0-9.]+\.tar\.gz$
