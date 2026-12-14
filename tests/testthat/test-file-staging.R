@@ -482,22 +482,50 @@ test_that("ordinary IDs retain their filenames and cache reuse", {
   expect_equal(first$downloaded, 8L)
   expect_equal(second$downloaded, 0L)
   expect_equal(second$cache_hits, 8L)
-  expect_identical(first$locations, second$locations)
-  expect_equal(purrr::map_dbl(first$locations, "size") |> unname(), rep(4, 8))
+  expect_identical(first$urls, second$urls)
+  expect_identical(first$sizes, second$sizes)
+  expect_equal(first$sizes, rep(4, 8))
 })
 
-test_that("local file URLs escape each ID exactly once under a common directory", {
+test_that("distinct file IDs survive case folding and Unicode normalization", {
+  cache <- withr::local_tempdir()
+  ids <- c("abc", "ABC", "caf\u00e9", "cafe\u0301")
+  assets <- purrr::map2(ids, seq_along(ids), function(id, i) {
+    path <- fs::path(cache, paste0("source", i))
+    writeBin(as.raw(i), path)
+    staged_asset("data", id, local_file_url(path), size = 1)
+  })
+
+  first <- ensure_staged_assets(assets, cache, 1L)
+  expect_equal(anyDuplicated(tolower(first$targets)), 0L)
+  expect_identical(
+    purrr::map_int(first$targets, \(p) as.integer(readBin(p, "raw", 1))),
+    seq_along(ids)
+  )
+  for (i in seq_along(ids)) {
+    hit <- ensure_staged_assets(assets[i], cache, 1L)
+    expect_equal(hit$cache_hits, 1L)
+    expect_identical(hit$targets, first$targets[i])
+  }
+})
+
+test_that("nonportable IDs use distinct paths under an escaped cache directory", {
   cache <- withr::local_tempdir(pattern = "dir #+% ")
-  ids <- c("plain", "a %2F+#", "caf\u00e9")
-  files <- purrr::map(ids, \(id) list(id = id, url = "file:///unused"))
-  paths <- fs::path(cache, paste0(ids, ".parquet"))
-  purrr::walk2(paths, seq_along(paths), \(path, n) writeBin(raw(n), path))
+  ids <- c("plain", "a %2F+#", "caf\u00e9", "con", strrep("x", 10001L))
+  files <- purrr::map2(ids, seq_along(ids), function(id, n) {
+    source <- fs::path(cache, paste0("source", n))
+    writeBin(raw(n), source)
+    list(id = id, url = local_file_url(source))
+  })
 
   staged <- stage_file_wrappers(files, "parquet", cache, 1L, "read")
   urls <- purrr::map_chr(staged$actions, c("add", "path"))
-  expect_identical(urls, purrr::map_chr(paths, local_file_url))
-  expect_equal(purrr::map_dbl(staged$actions, c("add", "size")), 1:3)
-  expect_identical(staged$cache_hits, 3L)
+  expect_identical(urls, purrr::map_chr(staged$targets, local_file_url))
+  expect_equal(purrr::map_dbl(staged$actions, c("add", "size")), seq_along(ids))
+  expect_true(all(fs::file_exists(staged$targets)))
+  expect_true(all(fs::path_dir(staged$targets) == fs::path(cache)))
+  cached <- stage_file_wrappers(files, "parquet", cache, 1L, "read")
+  expect_identical(cached$cache_hits, length(ids))
 })
 
 test_that("HTTP failures do not publish partial cache files or credentials", {

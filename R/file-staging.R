@@ -1,9 +1,8 @@
 # Session-scoped local staging for shared data files.
 #
 # A table handle creates a deterministic cache directory under R's temporary
-# directory. File and deletion-vector IDs supplied by the sharing server are
-# used directly as filenames, so new handles for the same table reuse the same
-# immutable objects. Each read creates only a fresh synthetic Delta log.
+# directory. File and deletion-vector IDs identify immutable objects across
+# reads. Each read creates only a fresh synthetic Delta log.
 
 hash_cache_value <- function(value) {
   unclass(as.character(openssl::sha256(charToRaw(enc2utf8(value)))))
@@ -226,13 +225,33 @@ download_staged_assets <- function(assets, targets, concurrency) {
   sizes
 }
 
+# Keep ordinary lowercase IDs, including UUIDs and digests, on the fast path.
+# Hash other names so case folding, Unicode normalization and Windows device
+# names cannot alias distinct files. The '~' prefix is reserved for hashes.
+cache_filenames <- function(asset_names) {
+  encode <- grepl(
+    "[^a-z0-9._-]|^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])\\.",
+    asset_names,
+    perl = TRUE
+  ) |
+    nchar(asset_names, type = "bytes") > 255L
+  if (any(encode)) {
+    asset_names[encode] <- purrr::map_chr(asset_names[encode], function(name) {
+      ext <- if (endsWith(name, ".bin")) ".bin" else ".parquet"
+      paste0("~", hash_cache_value(name), ext)
+    })
+  }
+  asset_names
+}
+
 # Reuse complete assets and download only the missing or invalid ones.
 ensure_staged_assets <- function(assets, cache_path, concurrency) {
   fs::dir_create(cache_path, mode = "u=rwx,go=")
   if (length(assets) == 0L) {
     return(list(
       targets = character(),
-      locations = list(),
+      urls = character(),
+      sizes = numeric(),
       downloaded = 0L,
       cache_hits = 0L
     ))
@@ -265,7 +284,8 @@ ensure_staged_assets <- function(assets, cache_path, concurrency) {
   }
   assets <- assets[keep]
   asset_names <- asset_names[keep]
-  targets <- fs::path(cache_path, asset_names)
+  filenames <- cache_filenames(asset_names)
+  targets <- fs::path(cache_path, filenames)
   sizes <- staged_asset_sizes(targets, assets)
   missing <- is.na(sizes)
 
@@ -280,13 +300,14 @@ ensure_staged_assets <- function(assets, cache_path, concurrency) {
 
   # Every target shares the same directory. Build its URL only once.
   root <- sub("/$", "", local_file_url(cache_path))
-  urls <- paste0(root, "/", encode_path_segments(asset_names))
+  urls <- paste0(root, "/", filenames)
+  # Map every reference back to its deduplicated target in the original order.
+  # Raw IDs need never become R variable names, which have a size limit.
+  index <- cumsum(keep)[first]
   list(
     targets = targets,
-    locations = stats::setNames(
-      purrr::map2(urls, sizes, \(path, size) list(path = path, size = size)),
-      asset_names
-    ),
+    urls = urls[index],
+    sizes = sizes[index],
     downloaded = sum(missing),
     cache_hits = sum(!missing)
   )
@@ -302,24 +323,26 @@ stage_file_wrappers <- function(
 ) {
   # Keep validation errors catchable by their Delta Sharing condition class.
   plans <- lapply(files, plan_staged_file, response_format, operation)
-  assets <- purrr::list_flatten(purrr::map(plans, "assets"))
-  staged <- ensure_staged_assets(assets, cache_path, concurrency)
-  # Each action needs one or two ID lookups. A named list scans from the
-  # beginning on every lookup, making large manifests quadratic.
-  locations <- list2env(staged$locations, hash = TRUE, parent = emptyenv())
-  actions <- purrr::map(plans, function(plan) {
+  groups <- purrr::map(plans, "assets")
+  staged <- ensure_staged_assets(
+    purrr::list_flatten(groups),
+    cache_path,
+    concurrency
+  )
+  # A file's data asset comes first, followed by its optional deletion vector.
+  counts <- lengths(groups)
+  starts <- cumsum(counts) - counts + 1L
+  actions <- purrr::map2(plans, starts, function(plan, start) {
     if (is.null(plan$field)) {
       return(plan$action)
     }
-    data <- locations[[plan$assets[[1L]]$name]]
     entry <- plan$action[[plan$field]]
-    entry$path <- data$path
+    entry$path <- staged$urls[[start]]
     if (plan$field == "add" && is.null(entry$size)) {
-      entry$size <- data$size
+      entry$size <- staged$sizes[[start]]
     }
     if (length(plan$assets) == 2L) {
-      dv <- locations[[plan$assets[[2L]]$name]]
-      entry$deletionVector$pathOrInlineDv <- dv$path
+      entry$deletionVector$pathOrInlineDv <- staged$urls[[start + 1L]]
     }
     plan$action[[plan$field]] <- entry
     plan$action

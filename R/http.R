@@ -16,7 +16,7 @@ base_request <- function(url) {
     )
 }
 
-# Avoid running the encoder on every ordinary filename in a large manifest.
+# Encode literal identifier segments, including existing percent escapes.
 encode_path_segments <- function(path) {
   path <- enc2utf8(path)
   escape <- grepl("[^A-Za-z0-9._~-]", path, perl = TRUE)
