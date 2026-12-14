@@ -37,8 +37,10 @@ Every snapshot or change read follows the same broad path:
    session cache.
 3. R writes a new local Delta log that points to the cached files.
 4. Delta Kernel plans the scan. For a full, unpartitioned Parquet-format
-   snapshot with multiple files and matching primitive fields in every file, `to_arrow()` can
-   scan the cached files together with Arrow. Other reads use Delta Kernel.
+   snapshot with multiple files and matching primitive fields in every file,
+   `to_arrow()` can scan the cached files together with Arrow. When there are
+   many small files, the reader skips the extra pass over Parquet footers and
+   lets Delta Kernel scan them directly.
 5. An eager materializer, when used, collects those batches into its result.
 
 The stages have different reuse behavior:

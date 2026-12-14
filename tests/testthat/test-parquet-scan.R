@@ -127,6 +127,12 @@ test_that("reads requiring Delta semantics keep their Kernel plan", {
   expect_null(paths(a = list(action, action)))
   expect_null(paths(spec = list(limit = 0)))
   expect_null(paths(spec = list(columns = "id")))
+  small <- purrr::map(seq_len(32L), function(i) {
+    list(add = list(path = paste0("part-", i), size = 12000L))
+  })
+  expect_null(paths(a = small))
+  small[[1L]]$add$size <- 2^22
+  expect_length(paths(a = small), length(small))
   partitioned <- query
   partitioned$metadata$partitionColumns <- list("region")
   expect_null(paths(q = partitioned))
