@@ -305,14 +305,19 @@ test_that("metadata protocol validation rejects invalid wire responses", {
     ),
     "NAs introduced by coercion"
   )
-  expect_error(
-    parse_ndjson_lines("{not-json", "metadata"),
-    class = "delta_sharing_protocol_error"
-  )
-  expect_error(
-    parse_ndjson_lines('[{"protocol":{}}]', "metadata"),
-    class = "delta_sharing_protocol_error"
-  )
+  for (invalid in c(
+    "{not-json",
+    '[{"protocol":{}}]',
+    '{"protocol":{}},{"metaData":{}}',
+    '{"endStreamAction":true}',
+    '{"file":"invalid"}',
+    '{"metaData":1}'
+  )) {
+    expect_error(
+      parse_ndjson_lines(invalid, "metadata"),
+      class = "delta_sharing_protocol_error"
+    )
+  }
   expect_error(
     parse_table_actions(httr2::response(200), "metadata"),
     class = "delta_sharing_protocol_error"

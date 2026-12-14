@@ -152,6 +152,23 @@ parse_ndjson_response <- function(resp, operation) {
   parse_ndjson_lines(httr2::resp_body_string(resp), operation)
 }
 
+# Check known envelopes before accessing their fields. Providers can include
+# other action types or null placeholders for actions absent from a line.
+is_stream_action <- function(action) {
+  if (!is_json_object(action)) return(FALSE)
+  for (key in names(action)) {
+    if (
+      key %in%
+        c("protocol", "metaData", "metadata", "file", "endStreamAction") &&
+        !is.null(action[[key]]) &&
+        !is.list(action[[key]])
+    ) {
+      return(FALSE)
+    }
+  }
+  TRUE
+}
+
 # Parse one buffered NDJSON page as a JSON array, ignoring empty lines.
 parse_ndjson_lines <- function(text, operation) {
   lines <- strsplit(text, "\n", fixed = TRUE)[[1L]]
@@ -165,7 +182,10 @@ parse_ndjson_lines <- function(text, operation) {
     message,
     operation
   )
-  if (!purrr::every(parsed, is_json_object)) {
+  # A comma between objects on the same line would also parse as an array.
+  if (
+    length(parsed) != length(lines) || !purrr::every(parsed, is_stream_action)
+  ) {
     abort(message, type = "protocol", operation = operation)
   }
   parsed

@@ -56,6 +56,18 @@ staged_asset <- function(kind, id, url, size = NULL, operation = "read") {
   list(url = url, size = size, name = paste0(id, extension))
 }
 
+# An action or a later reference may repeat a size already checked by
+# staged_asset(). JSON numbers may be represented as integers or doubles.
+check_asset_size <- function(expected, size, operation) {
+  if (!is_nonnegative_whole(size) || expected != size) {
+    abort(
+      "The server reported conflicting sizes for one shared file.",
+      type = "protocol",
+      operation = operation
+    )
+  }
+}
+
 # Normalize the action once and retain its asset names for the local log.
 plan_staged_file <- function(file, response_format, operation) {
   action <- synthetic_file_action(file, response_format, operation)
@@ -64,13 +76,18 @@ plan_staged_file <- function(file, response_format, operation) {
     return(list(action = action, assets = list()))
   }
   data <- action[[field]]
-  assets <- list(staged_asset(
+  action_size <- data[["size"]]
+  asset <- staged_asset(
     "data",
     file$id,
     data$path,
-    file$size %||% data$size,
+    file[["size"]] %||% action_size,
     operation
-  ))
+  )
+  if (!is.null(action_size) && !identical(asset$size, action_size)) {
+    check_asset_size(asset$size, action_size, operation)
+  }
+  assets <- list(asset)
 
   dv <- data$deletionVector
   if (identical(dv$storageType, "p")) {
@@ -242,12 +259,8 @@ ensure_staged_assets <- function(assets, cache_path, concurrency) {
     expected <- assets[[index]]$size
     if (is.null(expected)) {
       assets[[index]]$size <- size
-    } else if (expected != size) {
-      abort(
-        "The server reported conflicting sizes for one shared file.",
-        type = "protocol",
-        operation = "read"
-      )
+    } else {
+      check_asset_size(expected, size, "read")
     }
   }
   assets <- assets[keep]

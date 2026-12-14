@@ -304,6 +304,26 @@ test_that("invalid file metadata cannot evict a previously cached asset", {
   }
 })
 
+test_that("a wrapper cannot mask a conflicting or invalid Delta action size", {
+  cache <- withr::local_tempdir()
+  target <- fs::path(cache, "cached.parquet")
+  writeBin(charToRaw("keep"), target)
+  for (size in list(5L, -1L, "4", c(4L, 4L))) {
+    wrapper <- list(
+      id = "cached",
+      size = 4L,
+      deltaSingleAction = list(
+        add = list(path = "file:///missing", size = size)
+      )
+    )
+    expect_error(
+      stage_file_wrappers(list(wrapper), "delta", cache, 1L, "read"),
+      class = "delta_sharing_protocol_error"
+    )
+  }
+  expect_identical(readBin(target, "raw", 4L), charToRaw("keep"))
+})
+
 test_that("an incomplete replacement leaves the previous cache entry intact", {
   cache <- withr::local_tempdir()
   target <- fs::path(cache, "cached.parquet")
