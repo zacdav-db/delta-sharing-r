@@ -233,6 +233,10 @@ test_that("malformed file actions cannot silently return a partial snapshot", {
     list(version = 2),
     list(deltaSingleAction = list(add = "invalid")),
     list(
+      id = "bad-vector",
+      deltaSingleAction = list(add = list(path = "a", deletionVector = 1))
+    ),
+    list(
       deltaSingleAction = list(add = list(path = "a"), cdc = list(path = "b"))
     )
   )

@@ -159,6 +159,26 @@ test_that("print methods are stable", {
   )
 })
 
+test_that("reader summaries preserve version and timestamp bounds", {
+  table <- test_client()$table("s.sc.t")
+  stamp <- as.POSIXct("2026-01-01", tz = "UTC") + 0.125
+  expect_output(
+    print(table$snapshot(version = bit64::as.integer64(42))),
+    "version 42",
+    fixed = TRUE
+  )
+  expect_output(
+    print(table$snapshot(timestamp = stamp)),
+    "at 2026-01-01T00:00:00.125Z",
+    fixed = TRUE
+  )
+  expect_output(
+    print(table$changes(starting_timestamp = stamp)),
+    "changes 2026-01-01T00:00:00.125Z to latest",
+    fixed = TRUE
+  )
+})
+
 test_that("client printing redacts endpoint user information", {
   client <- sharing_client(list(
     shareCredentialsVersion = 1,
