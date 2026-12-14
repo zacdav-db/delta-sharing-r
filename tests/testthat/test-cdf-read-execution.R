@@ -133,6 +133,20 @@ test_that("CDF groups integer and numeric versions independent of scientific not
   expect_setequal(as.numeric(result$`_commit_timestamp`), c(1, 2))
 })
 
+test_that("commit versions from a tibble can bound a subsequent read", {
+  body <- charToRaw(ndjson_body(local_cdf_actions()))
+  httr2::local_mocked_responses(function(req) httr2::response(200, body = body))
+  table <- test_client()$table("sales.default.resume")
+  result <- table$changes(starting_version = 1)$to_tibble()
+  versions <- result$`_commit_version`
+  expect_s3_class(versions, "integer64")
+  again <- table$changes(
+    starting_version = min(versions),
+    ending_version = max(versions)
+  )$to_tibble()
+  expect_identical(again, result)
+})
+
 test_that("CDF preserves exact millisecond timestamps in the Arrow result", {
   actions <- local_cdf_actions()
   timestamps <- c(1728000000001, 1728000000002)

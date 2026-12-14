@@ -61,6 +61,9 @@ validate_native_batch_size <- function(batch_size) {
 }
 
 cdf_whole_version <- function(value, label) {
+  # A previous change read supplies bit64::integer64 commit versions. Convert
+  # through its numeric method before inspecting the underlying double.
+  if (inherits(value, "integer64")) value <- as.double(value)
   if (!is_nonnegative_whole(value)) {
     abort(
       "{.arg {label}} must be a supported provider version.",
