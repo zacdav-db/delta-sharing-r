@@ -171,6 +171,38 @@ test_that("a cached file with the wrong size is downloaded again", {
   expect_equal(as.numeric(fs::file_size(cache_path)), length(bytes))
 })
 
+test_that("duplicate IDs use every available size check before reusing a file", {
+  cache <- withr::local_tempdir()
+  target <- fs::path(cache, "shared.parquet")
+  writeBin(charToRaw("old"), target)
+  source <- withr::local_tempfile()
+  writeBin(charToRaw("replaced"), source)
+  asset <- staged_asset("data", "shared", local_file_url(source))
+  sized <- asset
+  sized$size <- 8L
+
+  result <- ensure_staged_assets(list(asset, sized), cache, 1L)
+  expect_equal(result$downloaded, 1L)
+  expect_identical(readBin(target, "raw", 8L), charToRaw("replaced"))
+
+  asset$size <- 3L
+  expect_error(
+    ensure_staged_assets(list(sized, asset), cache, 1L),
+    class = "delta_sharing_protocol_error"
+  )
+})
+
+test_that("download progress shows a total only when all sizes are known", {
+  asset <- staged_asset("data", "one", "https://example.test/a", 4)
+  unknown <- staged_asset("data", "two", "https://example.test/b")
+  expect_match(download_progress(list(asset))$format, "4B total", fixed = TRUE)
+  expect_match(
+    download_progress(list(asset, unknown))$format,
+    "Downloading |",
+    fixed = TRUE
+  )
+})
+
 test_that("staging uses file and deletion-vector IDs directly", {
   identifier <- staging_identifier("deletion-vector")
   cache <- local_empty_cache(identifier)
@@ -198,7 +230,7 @@ test_that("staging uses file and deletion-vector IDs directly", {
     )
   )
 
-  assets <- file_wrapper_assets(wrapper, "delta", "read")
+  assets <- plan_staged_file(wrapper, "delta", "read")$assets
   expect_null(assets[[2L]]$size)
 
   result <- stage_file_wrappers(
@@ -228,10 +260,102 @@ test_that("a missing server file ID is a protocol error", {
     deltaSingleAction = list(add = list(path = "file:///missing"))
   )
 
+  cache <- withr::local_tempdir()
+  caught <- tryCatch(
+    stage_file_wrappers(list(wrapper), "delta", cache, 1L, "read"),
+    delta_sharing_error = identity
+  )
+  expect_s3_class(caught, "delta_sharing_protocol_error")
+  expect_identical(caught$operation, "read")
+})
+
+test_that("Parquet snapshots without declared sizes use the downloaded lengths", {
+  actions <- purrr::map(local_snapshot_actions(), function(action) {
+    if (!is.null(action$protocol)) {
+      return(list(protocol = action$protocol$deltaProtocol))
+    }
+    if (!is.null(action$metaData)) {
+      return(list(metaData = action$metaData$deltaMetadata))
+    }
+    file <- action$file
+    list(file = list(id = file$id, url = file$deltaSingleAction$add$path))
+  })
+  httr2::local_mocked_responses(function(req) {
+    httr2::response(200, body = charToRaw(ndjson_body(actions)))
+  })
+  table <- test_client()$table("sales.default.unknown-size")
+  snapshot <- table$snapshot(response_format = "parquet")
+  expect_equal(nrow(snapshot$to_tibble()), 7L)
+  expect_equal(nrow(snapshot$to_tibble()), 7L)
+  expect_length(fs::dir_ls(table$cache_path), 2L)
+})
+
+test_that("invalid file metadata cannot evict a previously cached asset", {
+  cache <- withr::local_tempdir()
+  path <- fs::path(cache, "cached.parquet")
+  writeBin(charToRaw("keep"), path)
+  for (size in list(-1, NaN, 1.5, c(1, 2))) {
+    file <- list(id = "cached", size = size, url = local_file_url(path))
+    expect_error(
+      stage_file_wrappers(list(file), "parquet", cache, 1L, "read"),
+      class = "delta_sharing_protocol_error"
+    )
+    expect_identical(readBin(path, "raw", 4L), charToRaw("keep"))
+  }
+})
+
+test_that("an incomplete replacement leaves the previous cache entry intact", {
+  cache <- withr::local_tempdir()
+  target <- fs::path(cache, "cached.parquet")
+  source <- withr::local_tempfile()
+  writeBin(charToRaw("original"), target)
+  writeBin(charToRaw("short"), source)
+  asset <- staged_asset("data", "cached", local_file_url(source), 10L)
+
   expect_error(
-    file_wrapper_assets(wrapper, "delta", "read"),
+    ensure_staged_assets(list(asset), cache, 1L),
     class = "delta_sharing_protocol_error"
   )
+  expect_identical(readBin(target, "raw", 10L), charToRaw("original"))
+  expect_length(fs::dir_ls(cache, all = TRUE), 1L)
+})
+
+test_that("a directory cannot serve as a cached file or receive a download", {
+  cache <- withr::local_tempdir()
+  target <- fs::path(cache, "cached.parquet")
+  fs::dir_create(target)
+  source <- withr::local_tempfile()
+  writeBin(charToRaw("data"), source)
+
+  for (size in list(NULL, 4L)) {
+    asset <- staged_asset("data", "cached", local_file_url(source), size)
+    expect_error(
+      ensure_staged_assets(list(asset), cache, 1L),
+      class = "delta_sharing_validation_error"
+    )
+    expect_true(fs::dir_exists(target))
+    expect_length(fs::dir_ls(target, all = TRUE), 0L)
+  }
+})
+
+test_that("relative deletion vectors are rejected before staging data", {
+  cache <- withr::local_tempdir()
+  file <- list(
+    id = "file",
+    deltaSingleAction = list(
+      add = list(
+        path = "https://example.test/file",
+        deletionVector = list(storageType = "u", pathOrInlineDv = "relative")
+      )
+    )
+  )
+  error <- expect_error(
+    stage_file_wrappers(list(file), "delta", cache, 1L, "changes"),
+    class = "delta_sharing_unsupported_error"
+  )
+  expect_identical(error$feature, "relative_deletion_vector")
+  expect_identical(error$operation, "changes")
+  expect_length(fs::dir_ls(cache, all = TRUE), 0L)
 })
 
 test_that("file and deletion-vector IDs cannot contain path syntax", {
@@ -322,7 +446,22 @@ test_that("ordinary IDs retain their filenames and cache reuse", {
   expect_equal(first$downloaded, 8L)
   expect_equal(second$downloaded, 0L)
   expect_equal(second$cache_hits, 8L)
-  expect_identical(first$paths, second$paths)
+  expect_identical(first$locations, second$locations)
+  expect_equal(purrr::map_dbl(first$locations, "size") |> unname(), rep(4, 8))
+})
+
+test_that("local file URLs escape each ID exactly once under a common directory", {
+  cache <- withr::local_tempdir(pattern = "dir #+% ")
+  ids <- c("plain", "a %2F+#", "caf\u00e9")
+  files <- purrr::map(ids, \(id) list(id = id, url = "file:///unused"))
+  paths <- fs::path(cache, paste0(ids, ".parquet"))
+  purrr::walk2(paths, seq_along(paths), \(path, n) writeBin(raw(n), path))
+
+  staged <- stage_file_wrappers(files, "parquet", cache, 1L, "read")
+  urls <- purrr::map_chr(staged$actions, c("add", "path"))
+  expect_identical(urls, purrr::map_chr(paths, local_file_url))
+  expect_equal(purrr::map_dbl(staged$actions, c("add", "size")), 1:3)
+  expect_identical(staged$cache_hits, 3L)
 })
 
 test_that("HTTP failures do not publish partial cache files or credentials", {
@@ -430,14 +569,15 @@ test_that("indexed Delta paths preserve actions, duplicates and deletion vectors
     purrr::map(fs::path(cache, asset_names), local_file_url),
     asset_names
   )
-  # The old named-list lookup is the reference for exact output equality.
-  expected <- purrr::map(
-    files,
-    rewrite_staged_file,
-    "delta",
-    "changes",
-    paths = paths
-  )
+  expected <- purrr::map(files, function(file) {
+    action <- file$deltaSingleAction
+    if (is.null(action$commitInfo)) {
+      field <- names(action)[[1L]]
+      action[[field]]$path <- paths[[paste0(file$id, ".parquet")]]
+      action[[field]]$deletionVector$pathOrInlineDv <- paths[["shared.bin"]]
+    }
+    action
+  })
   result <- stage_file_wrappers(files, "delta", cache, 4L, "changes")
 
   expect_identical(result$actions, expected)
@@ -469,7 +609,18 @@ test_that("indexed Parquet paths preserve synthesized actions and order", {
     purrr::map(fs::path(cache, asset_names), local_file_url),
     asset_names
   )
-  expected <- purrr::map(files, rewrite_staged_file, "parquet", "read", paths)
+  expected <- purrr::map(files, function(file) {
+    list(
+      add = list(
+        path = paths[[paste0(file$id, ".parquet")]],
+        partitionValues = file$partitionValues,
+        size = 4,
+        modificationTime = 0L,
+        dataChange = TRUE,
+        stats = file$stats
+      )
+    )
+  })
   result <- stage_file_wrappers(files, "parquet", cache, 4L, "read")
 
   expect_identical(result$targets, fs::path(cache, asset_names))

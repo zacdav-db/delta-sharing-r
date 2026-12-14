@@ -58,6 +58,35 @@ test_that("completed HTTP assets survive a sibling failure and are reused", {
   expect_length(fs::dir_ls(cache, all = TRUE), 3L)
 })
 
+test_that("mixed downloads retain the right paths, sizes and permissions", {
+  local_mock_download_bodies()
+  cache <- withr::local_tempdir()
+  source <- withr::local_tempfile()
+  writeBin(charToRaw("local"), source)
+  writeBin(charToRaw("hit"), fs::path(cache, "cached.parquet"))
+  httr2::local_mocked_responses(function(req) {
+    httr2::response(200L, body = charToRaw(basename(req$url)))
+  })
+  files <- list(
+    list(id = "a", url = "https://storage.example.test/one"),
+    list(id = "b", url = local_file_url(source)),
+    list(id = "cached", url = "https://storage.example.test/unused"),
+    list(id = "c", url = "https://storage.example.test/second")
+  )
+  staged <- stage_file_wrappers(files, "parquet", cache, 2L, "read")
+  paths <- purrr::map_chr(staged$actions, \(x) local_file_path(x$add$path))
+  expect_equal(staged$downloaded, 3L)
+  expect_equal(staged$cache_hits, 1L)
+  expect_equal(purrr::map_dbl(staged$actions, c("add", "size")), c(3, 5, 3, 6))
+  expect_equal(
+    purrr::map_chr(paths, \(path) rawToChar(readBin(path, "raw", 10))),
+    c("one", "local", "hit", "second")
+  )
+  if (.Platform$OS.type != "windows") {
+    expect_true(all(file.info(paths[-3L])$mode == as.octmode("0600")))
+  }
+})
+
 test_that("partial parallel results retain only confirmed successes", {
   cache <- withr::local_tempdir()
   failure <- rlang::error_cnd("httr2_failure", message = "Connection lost")

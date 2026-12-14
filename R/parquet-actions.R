@@ -24,8 +24,7 @@ parquet_protocol_action <- function(protocol) {
 # Build a Delta metaData action from the parquet-response metadata. schemaString
 # and partitionColumns come straight from the sharing metadata.
 parquet_metadata_action <- function(metadata, operation) {
-  envelope <- metadata
-  schema_string <- envelope$schemaString
+  schema_string <- metadata$schemaString
   if (!is_scalar_character(schema_string)) {
     abort(
       "The parquet response metadata is missing its schema.",
@@ -34,11 +33,11 @@ parquet_metadata_action <- function(metadata, operation) {
     )
   }
   list(
-    id = envelope$id %||% "00000000-0000-0000-0000-000000000000",
+    id = metadata$id %||% "00000000-0000-0000-0000-000000000000",
     format = list(provider = "parquet", options = as_json_map(NULL)),
     schemaString = schema_string,
-    partitionColumns = as.list(envelope$partitionColumns %||% list()),
-    configuration = as_json_map(envelope$configuration)
+    partitionColumns = as.list(metadata$partitionColumns %||% list()),
+    configuration = as_json_map(metadata$configuration)
   )
 }
 
@@ -55,7 +54,7 @@ parquet_add_action <- function(file, operation) {
   add <- list(
     path = url,
     partitionValues = as_json_map(file$partitionValues),
-    size = as.numeric(file$size %||% 0),
+    size = file$size,
     modificationTime = 0L,
     dataChange = TRUE
   )
