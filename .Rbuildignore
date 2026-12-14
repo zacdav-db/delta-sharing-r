@@ -1,4 +1,5 @@
 ^.*\.Rproj$
+\.share$
 ^\.Rproj\.user$
 ^\.cargo-target$
 ^target$
