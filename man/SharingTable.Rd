@@ -28,200 +28,208 @@ the result when needed.
 }
 
 \section{Active bindings}{
-\if{html}{\out{<div class="r6-active-bindings">}}
-\describe{
-\item{\code{cache_path}}{Read-only path to this table's session cache. Removing
+  \if{html}{\out{<div class="r6-active-bindings">}}
+  \describe{
+    \item{\code{cache_path}}{Read-only path to this table's session cache. Removing
 it manually invalidates active lazy readers; the next read recreates it.}
-}
-\if{html}{\out{</div>}}
+  }
+  \if{html}{\out{</div>}}
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-SharingTable-new}{\code{SharingTable$new()}}
-\item \href{#method-SharingTable-identifier}{\code{SharingTable$identifier()}}
-\item \href{#method-SharingTable-version}{\code{SharingTable$version()}}
-\item \href{#method-SharingTable-protocol}{\code{SharingTable$protocol()}}
-\item \href{#method-SharingTable-metadata}{\code{SharingTable$metadata()}}
-\item \href{#method-SharingTable-schema}{\code{SharingTable$schema()}}
-\item \href{#method-SharingTable-snapshot}{\code{SharingTable$snapshot()}}
-\item \href{#method-SharingTable-changes}{\code{SharingTable$changes()}}
-\item \href{#method-SharingTable-print}{\code{SharingTable$print()}}
-}
+  \itemize{
+    \item \href{#method-SharingTable-initialize}{\code{SharingTable$new()}}
+    \item \href{#method-SharingTable-identifier}{\code{SharingTable$identifier()}}
+    \item \href{#method-SharingTable-version}{\code{SharingTable$version()}}
+    \item \href{#method-SharingTable-protocol}{\code{SharingTable$protocol()}}
+    \item \href{#method-SharingTable-metadata}{\code{SharingTable$metadata()}}
+    \item \href{#method-SharingTable-schema}{\code{SharingTable$schema()}}
+    \item \href{#method-SharingTable-snapshot}{\code{SharingTable$snapshot()}}
+    \item \href{#method-SharingTable-changes}{\code{SharingTable$changes()}}
+    \item \href{#method-SharingTable-print}{\code{SharingTable$print()}}
+  }
 }
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-SharingTable-new"></a>}}
-\if{latex}{\out{\hypertarget{method-SharingTable-new}{}}}
-\subsection{Method \code{new()}}{
-Create a table handle. Prefer \code{SharingClient$table()}.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingTable$new(profile, auth, identifier, concurrency = 4L)}\if{html}{\out{</div>}}
+\if{html}{\out{<a id="method-SharingTable-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-SharingTable-initialize}{}}}
+\subsection{\code{SharingTable$new()}}{
+  Create a table handle. Prefer \code{SharingClient$table()}.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingTable$new(profile, auth, identifier, concurrency = 4L)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{profile}}{Parsed profile (internal).}
+      \item{\code{auth}}{Authentication context (internal).}
+      \item{\code{identifier}}{A \code{list(share, schema, table)} (internal).}
+      \item{\code{concurrency}}{Maximum number of concurrent file downloads.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{profile}}{Parsed profile (internal).}
-
-\item{\code{auth}}{Authentication context (internal).}
-
-\item{\code{identifier}}{A \code{list(share, schema, table)} (internal).}
-
-\item{\code{concurrency}}{Maximum number of concurrent file downloads.}
-}
-\if{html}{\out{</div>}}
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingTable-identifier"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingTable-identifier}{}}}
-\subsection{Method \code{identifier()}}{
-The structured table identifier.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingTable$identifier()}\if{html}{\out{</div>}}
+\subsection{\code{SharingTable$identifier()}}{
+  The structured table identifier.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingTable$identifier()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A \code{list} with \code{share}, \code{schema}, and \code{table}.
+  }
 }
 
-\subsection{Returns}{
-A \code{list} with \code{share}, \code{schema}, and \code{table}.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingTable-version"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingTable-version}{}}}
-\subsection{Method \code{version()}}{
-The current table version.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingTable$version()}\if{html}{\out{</div>}}
+\subsection{\code{SharingTable$version()}}{
+  The current table version.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingTable$version()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A non-negative whole number.
+  }
 }
 
-\subsection{Returns}{
-A non-negative whole number.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingTable-protocol"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingTable-protocol}{}}}
-\subsection{Method \code{protocol()}}{
-The table protocol capabilities.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingTable$protocol()}\if{html}{\out{</div>}}
+\subsection{\code{SharingTable$protocol()}}{
+  The table protocol capabilities.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingTable$protocol()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A safe list of protocol fields.
+  }
 }
 
-\subsection{Returns}{
-A safe list of protocol fields.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingTable-metadata"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingTable-metadata}{}}}
-\subsection{Method \code{metadata()}}{
-The table metadata (no row scan).
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingTable$metadata()}\if{html}{\out{</div>}}
+\subsection{\code{SharingTable$metadata()}}{
+  The table metadata (no row scan).
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingTable$metadata()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A safe structured metadata list.
+  }
 }
 
-\subsection{Returns}{
-A safe structured metadata list.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingTable-schema"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingTable-schema}{}}}
-\subsection{Method \code{schema()}}{
-The table's logical schema.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingTable$schema()}\if{html}{\out{</div>}}
+\subsection{\code{SharingTable$schema()}}{
+  The table's logical schema.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingTable$schema()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The parsed struct schema.
+  }
 }
 
-\subsection{Returns}{
-The parsed struct schema.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingTable-snapshot"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingTable-snapshot}{}}}
-\subsection{Method \code{snapshot()}}{
-Configure a snapshot read.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingTable$snapshot(
+\subsection{\code{SharingTable$snapshot()}}{
+  Configure a snapshot read.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingTable$snapshot(
   version = NULL,
   timestamp = NULL,
   columns = NULL,
   limit = NULL,
   predicate = NULL,
   response_format = "auto"
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{version}}{Optional non-negative whole-number version.}
-
-\item{\code{timestamp}}{Optional scalar timestamp string or \code{POSIXct} value.}
-
-\item{\code{columns}}{Optional character vector of projected columns.}
-
-\item{\code{limit}}{Optional non-negative whole-number row limit.}
-
-\item{\code{predicate}}{Optional nested R list representing a structured
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{version}}{Optional non-negative whole-number version.}
+      \item{\code{timestamp}}{Optional scalar timestamp string or \code{POSIXct} value.}
+      \item{\code{columns}}{Optional character vector of projected columns.}
+      \item{\code{limit}}{Optional non-negative whole-number row limit.}
+      \item{\code{predicate}}{Optional nested R list representing a structured
 server-side predicate hint. This is not an exact row filter.}
+      \item{\code{response_format}}{One of \code{"auto"}, \code{"delta"}, or \code{"parquet"}.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A \link{SharingSnapshot}.
+  }
+}
 
-\item{\code{response_format}}{One of \code{"auto"}, \code{"delta"}, or \code{"parquet"}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A \link{SharingSnapshot}.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingTable-changes"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingTable-changes}{}}}
-\subsection{Method \code{changes()}}{
-Configure a change data feed read.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingTable$changes(
+\subsection{\code{SharingTable$changes()}}{
+  Configure a change data feed read.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingTable$changes(
   starting_version = NULL,
   ending_version = NULL,
   starting_timestamp = NULL,
   ending_timestamp = NULL,
   columns = NULL
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{starting_version, ending_version}}{Optional inclusive version bounds.
-These can be \code{integer64} values from a previous \verb{_commit_version} column.}
-
-\item{\code{starting_timestamp, ending_timestamp}}{Optional timestamp strings or
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{starting_version, ending_version}}{Inclusive version bounds. You can
+reuse an \code{integer64} value from the \verb{_commit_version} column.}
+      \item{\code{starting_timestamp, ending_timestamp}}{Optional timestamp strings or
 \code{POSIXct} bounds.}
+      \item{\code{columns}}{Optional character vector of projected columns.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A \link{SharingChanges}.
+  }
+}
 
-\item{\code{columns}}{Optional character vector of projected columns.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A \link{SharingChanges}.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingTable-print"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingTable-print}{}}}
-\subsection{Method \code{print()}}{
-Print the table handle.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingTable$print(...)}\if{html}{\out{</div>}}
+\subsection{\code{SharingTable$print()}}{
+  Print the table handle.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingTable$print(...)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{...}}{Ignored.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{...}}{Ignored.}
-}
-\if{html}{\out{</div>}}
-}
-}
 }

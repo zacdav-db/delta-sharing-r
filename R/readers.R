@@ -65,12 +65,13 @@ SharingReader <- R6Class(
     },
 
     #' @description <a id="method-to_tibble"></a>
-    #'   Materialize as a tibble using Arrow's R type conversion.
-    #'   BIGINT columns become `bit64::integer64`, including small values,
-    #'   empty results, and nested columns. A valid BIGINT value of
-    #'   -9223372036854775808 raises a conversion error because bit64 reserves
-    #'   that value for `NA`; use `to_arrow()` or `to_arrow_reader()` to
-    #'   retain it. Decimal columns use Arrow's default double conversion.
+    #'   Return a tibble. BIGINT columns use `bit64::integer64` even for
+    #'   small values, empty results and nested columns. Decimal columns
+    #'   become doubles.
+    #'
+    #'   The `bit64` package reserves `-9223372036854775808` for `NA`. If this
+    #'   value occurs in the data, conversion fails. Use `to_arrow()` or
+    #'   `to_arrow_reader()` to keep the value.
     #' @param batch_size Rows per batch.
     #' @return A `tibble::tbl_df`.
     to_tibble = function(batch_size = 65536L) {
@@ -181,8 +182,9 @@ SharingSnapshot <- R6Class(
   public = list(
     #' @description Create a snapshot reader. Prefer `SharingTable$snapshot()`.
     #' @param profile,auth,identifier Internal client state.
-    #' @param version,timestamp,columns,limit,predicate,response_format Query
-    #'   options; see [SharingTable]'s `snapshot()` method.
+    #' @param version,timestamp A version or timestamp for time travel.
+    #' @param columns,limit,predicate,response_format Read options described
+    #'   in [SharingTable]'s `snapshot()` method.
     #' @param cache_path,concurrency Internal table execution settings.
     initialize = function(
       profile,
@@ -260,9 +262,9 @@ SharingSnapshot <- R6Class(
 #' Use `table$changes()` to read an inclusive range of changes. The server
 #' validates the supplied bounds. See [SharingReader] for result formats.
 #'
-#' The `_commit_timestamp` column needs a timestamp from the server for
-#' each commit with files. If the provider omits these times, set `columns`
-#' to select the fields you need and leave out `_commit_timestamp`.
+#' To read `_commit_timestamp`, the server must supply a timestamp for each
+#' commit with files. If these times are missing, use `columns` to select
+#' other fields.
 #'
 #' @export
 SharingChanges <- R6Class(
@@ -272,8 +274,10 @@ SharingChanges <- R6Class(
   public = list(
     #' @description Create a changes reader. Prefer `SharingTable$changes()`.
     #' @param profile,auth,identifier Internal client state.
-    #' @param starting_version,ending_version,starting_timestamp,ending_timestamp,columns
-    #'   Query options; see [SharingTable]'s `changes()` method.
+    #' @param starting_version,ending_version Inclusive version bounds.
+    #' @param starting_timestamp,ending_timestamp Inclusive timestamp bounds.
+    #' @param columns Column names to return. See [SharingTable]'s `changes()`
+    #'   method for details.
     #' @param cache_path,concurrency Internal table execution settings.
     initialize = function(
       profile,

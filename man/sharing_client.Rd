@@ -29,10 +29,10 @@ remaining fields.
 \item \code{basic} uses \code{username} and \code{password}.
 \item \code{oauth_client_credentials} uses \code{tokenEndpoint}, \code{clientId},
 \code{clientSecret} and an optional \code{scope}.
-\item \code{oauth_jwt_bearer_private_key_jwt} uses an \code{auth} object containing
-\code{tokenEndpoint}, \code{clientId}, \code{issuer}, \code{audience} and an optional \code{scope}.
-Inside \code{auth}, set \code{privateKey$privateKeyFile} to the signing key path.
-The \code{privateKey} object can also specify \code{keyId} and \code{algorithm}.
+\item \code{oauth_jwt_bearer_private_key_jwt} uses a nested \code{auth} object.
+Supply \code{tokenEndpoint}, \code{clientId}, \code{issuer}, \code{audience} and an optional
+\code{scope}. Inside \code{auth}, add a \code{privateKey} object. Set \code{privateKeyFile}
+to the signing key path. You can also specify \code{keyId} and \code{algorithm}.
 }
 
 Keep profiles and signing keys outside your project. The client reads

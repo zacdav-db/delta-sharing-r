@@ -23,10 +23,10 @@ redact_endpoint <- function(endpoint) {
 #' * `basic` uses `username` and `password`.
 #' * `oauth_client_credentials` uses `tokenEndpoint`, `clientId`,
 #'   `clientSecret` and an optional `scope`.
-#' * `oauth_jwt_bearer_private_key_jwt` uses an `auth` object containing
-#'   `tokenEndpoint`, `clientId`, `issuer`, `audience` and an optional `scope`.
-#'   Inside `auth`, set `privateKey$privateKeyFile` to the signing key path.
-#'   The `privateKey` object can also specify `keyId` and `algorithm`.
+#' * `oauth_jwt_bearer_private_key_jwt` uses a nested `auth` object.
+#'   Supply `tokenEndpoint`, `clientId`, `issuer`, `audience` and an optional
+#'   `scope`. Inside `auth`, add a `privateKey` object. Set `privateKeyFile`
+#'   to the signing key path. You can also specify `keyId` and `algorithm`.
 #'
 #' Keep profiles and signing keys outside your project. The client reads
 #' the signing key on the first authenticated request.

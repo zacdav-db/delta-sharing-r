@@ -111,8 +111,8 @@ SharingTable <- R6Class(
     },
 
     #' @description Configure a change data feed read.
-    #' @param starting_version,ending_version Optional inclusive version bounds.
-    #'   These can be `integer64` values from a previous `_commit_version` column.
+    #' @param starting_version,ending_version Inclusive version bounds. You can
+    #'   reuse an `integer64` value from the `_commit_version` column.
     #' @param starting_timestamp,ending_timestamp Optional timestamp strings or
     #'   `POSIXct` bounds.
     #' @param columns Optional character vector of projected columns.
