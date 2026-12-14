@@ -87,6 +87,10 @@ are created with user-only permissions.
 
 ## Cache lifetime
 
+A read creates a private Delta log that points to the cached files. When the
+stream reaches the end, fails or is released, the reader removes its log.
+Other open readers keep their own logs and can continue using the same files.
+
 The cache lasts for the R session, not for the lifetime of a table handle. It
 lives under `tempdir()`, R's per-session temporary directory. It is normally
 removed when the session ends, but it is not durable storage: abnormal

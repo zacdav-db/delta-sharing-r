@@ -135,7 +135,8 @@ native_snapshot_stream <- function(
   table_location,
   columns = NULL,
   limit = NULL,
-  batch_size = 65536L
+  batch_size = 65536L,
+  private_log = FALSE
 ) {
   table_location <- validate_native_location(table_location)
   batch_size <- validate_native_batch_size(batch_size)
@@ -145,6 +146,7 @@ native_snapshot_stream <- function(
     C_delta_sharing_stream_from_snapshot,
     stream,
     table_location,
+    if (private_log) fs::path_real(tempdir()),
     columns,
     limit,
     batch_size
@@ -157,7 +159,8 @@ native_cdf_stream <- function(
   start_version,
   end_version,
   columns = NULL,
-  batch_size = 65536L
+  batch_size = 65536L,
+  private_log = FALSE
 ) {
   table_location <- validate_native_location(table_location)
   batch_size <- validate_native_batch_size(batch_size)
@@ -176,6 +179,7 @@ native_cdf_stream <- function(
     C_delta_sharing_stream_from_cdf,
     stream,
     table_location,
+    if (private_log) fs::path_real(tempdir()),
     columns,
     start_version,
     end_version,

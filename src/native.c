@@ -42,6 +42,7 @@ typedef struct {
 typedef struct {
   ArrowArrayStream *stream;
   const char *table_location;
+  const char *session_dir;
   DeltaSharingColumns columns;
   uint32_t batch_size;
 } DeltaSharingReadArguments;
@@ -286,11 +287,15 @@ static DeltaSharingColumns read_columns(SEXP value) {
 static DeltaSharingReadArguments read_arguments(
     SEXP stream_xptr,
     SEXP table_location,
+    SEXP session_dir,
     SEXP columns,
     SEXP batch_size) {
   DeltaSharingReadArguments arguments;
   arguments.stream = nanoarrow_stream(stream_xptr);
   arguments.table_location = scalar_utf8(table_location, "table_location");
+  arguments.session_dir = session_dir == R_NilValue
+                              ? NULL
+                              : scalar_utf8(session_dir, "session_dir");
   arguments.columns = read_columns(columns);
   arguments.batch_size = read_batch_size(batch_size);
   return arguments;
@@ -326,11 +331,12 @@ static void raise_native_error(int32_t status, const char *message) {
 static SEXP delta_sharing_stream_from_snapshot(
     SEXP stream_xptr,
     SEXP table_location,
+    SEXP session_dir,
     SEXP columns,
     SEXP limit,
     SEXP batch_size) {
   const DeltaSharingReadArguments arguments = read_arguments(
-      stream_xptr, table_location, columns, batch_size);
+      stream_xptr, table_location, session_dir, columns, batch_size);
 
   const int32_t has_limit = limit != R_NilValue;
   const uint64_t limit_value = has_limit ? read_whole_number(limit, "limit") : 0;
@@ -339,6 +345,7 @@ static SEXP delta_sharing_stream_from_snapshot(
   const int32_t status = delta_sharing_native_populate_snapshot_stream(
       arguments.stream,
       arguments.table_location,
+      arguments.session_dir,
       arguments.columns.values,
       arguments.columns.count,
       has_limit,
@@ -358,12 +365,13 @@ static SEXP delta_sharing_stream_from_snapshot(
 static SEXP delta_sharing_stream_from_cdf(
     SEXP stream_xptr,
     SEXP table_location,
+    SEXP session_dir,
     SEXP columns,
     SEXP start_version,
     SEXP end_version,
     SEXP batch_size) {
   const DeltaSharingReadArguments arguments = read_arguments(
-      stream_xptr, table_location, columns, batch_size);
+      stream_xptr, table_location, session_dir, columns, batch_size);
   const uint64_t start_version_value =
       read_whole_number(start_version, "start_version");
   const uint64_t end_version_value =
@@ -373,6 +381,7 @@ static SEXP delta_sharing_stream_from_cdf(
   const int32_t status = delta_sharing_native_populate_cdf_stream(
       arguments.stream,
       arguments.table_location,
+      arguments.session_dir,
       arguments.columns.values,
       arguments.columns.count,
       start_version_value,
@@ -390,10 +399,10 @@ static SEXP delta_sharing_stream_from_cdf(
 static const R_CallMethodDef call_methods[] = {
     {"delta_sharing_stream_from_snapshot",
      (DL_FUNC)&delta_sharing_stream_from_snapshot,
-     5},
+     6},
     {"delta_sharing_stream_from_cdf",
      (DL_FUNC)&delta_sharing_stream_from_cdf,
-     6},
+     7},
     {NULL, NULL, 0}};
 
 void attribute_visible R_init_delta_sharing(DllInfo *dll) {

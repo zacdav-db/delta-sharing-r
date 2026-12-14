@@ -16,6 +16,8 @@
   Delta log actions together.
 - Release native streams when Arrow reader import fails. Check BIGINT values
   across batches in one operation, including values in structs, lists and maps.
+- Release each private Delta log when its stream ends, fails or is released.
+  The downloaded data files remain available for reuse in the session.
 
 # delta.sharing 0.2.1
 

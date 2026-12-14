@@ -64,32 +64,22 @@ test_that("DuckDB early completion preserves outstanding Arrow reads", {
   # An early SQL result does not mean Arrow has stopped its background reads.
   withr::local_options(arrow.use_threads = FALSE)
 
-  httr2::local_mocked_responses(function(req) {
-    httr2::response(
-      200,
-      headers = list(`content-type` = "application/x-ndjson"),
-      body = charToRaw(ndjson_body(local_snapshot_actions()))
-    )
-  })
-  profile <- test_profile()
-  log <- prepare_snapshot_query_log(
-    profile,
-    sharing_auth_context(profile),
-    sharing_table_identifier("sales.default.local"),
-    list(
-      predicate = NULL,
-      limit = NULL,
-      version = NULL,
-      timestamp = NULL
-    ),
-    "delta"
+  body <- charToRaw(ndjson_body(local_snapshot_actions()))
+  httr2::local_mocked_responses(function(req) httr2::response(200, body = body))
+  table <- test_client()$table("sales.default.early-duckdb")
+  withr::defer(fs::dir_delete(table$cache_path))
+  snapshot <- table$snapshot(response_format = "delta")
+  roots <- character()
+  prepare <- prepare_log
+  local_mocked_bindings(
+    prepare_log = function(write) {
+      log <- prepare(write)
+      roots <<- c(roots, log$root)
+      log
+    }
   )
   results <- purrr::map(seq_len(20L), function(i) {
-    stream <- native_snapshot_stream(
-      table_location = log$path,
-      batch_size = 2L
-    )
-    reader <- sharing_stream_to_arrow_reader(stream)
+    reader <- snapshot$to_arrow_reader(batch_size = 2L)
     connection <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE))
     withr::defer(
       if (DBI::dbIsValid(connection)) {
@@ -116,8 +106,8 @@ test_that("DuckDB early completion preserves outstanding Arrow reads", {
   # Close(): it can free Kernel state while Arrow is still pulling a batch.
   gc()
   expect_true(all(purrr::map_int(results, nrow) == 1L))
-  expect_true(fs::dir_exists(log$root))
-  fs::dir_delete(log$root)
+  expect_length(roots, 20L)
+  expect_false(any(fs::dir_exists(roots)))
 })
 
 test_that("DuckDB queries CDF metadata columns", {

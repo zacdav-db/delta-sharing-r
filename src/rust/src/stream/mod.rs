@@ -4,17 +4,57 @@
 //! initialized stream into that allocation. The release callback drops the
 //! reader and all resources tied to the active stream.
 
+use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 
 use arrow_array::ffi_stream::FFI_ArrowArrayStream;
 use arrow_array::{RecordBatch, RecordBatchReader};
 use arrow_schema::{ArrowError, SchemaRef};
 
+/// The stream can move into Arrow and be released on a worker thread.
+/// Keep its private log alive without retaining any R objects or calling R.
+pub(crate) struct PrivateLog(PathBuf);
+
+impl PrivateLog {
+    pub(crate) fn new(location: &str, session: &str) -> Result<Self, String> {
+        let table = Path::new(location);
+        let session = Path::new(session);
+        let root = table.parent().filter(|root| {
+            session.is_absolute()
+                && root.parent() == Some(session)
+                && root
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with(".delta-sharing-snapshot-"))
+                && table == root.join("table")
+        });
+        root.map(|path| Self(path.to_owned()))
+            .ok_or_else(|| "Expected a private Delta Sharing log in the session directory".into())
+    }
+}
+
+impl Drop for PrivateLog {
+    fn drop(&mut self) {
+        // Only the log is disposable. Never traverse a redirected parent or
+        // remove files beside the log. Failed cleanup can wait for R session exit.
+        let table = self.0.join("table");
+        if self.0.is_symlink() || table.is_symlink() {
+            return;
+        }
+        let _ = fs::remove_dir_all(table.join("_delta_log"));
+        let _ = fs::remove_dir(table);
+        let _ = fs::remove_dir(&self.0);
+    }
+}
+
 /// Prevent a reader panic from unwinding through Arrow's `extern "C"` callback.
 struct PanicBoundaryReader {
     schema: SchemaRef,
     inner: Option<Box<dyn RecordBatchReader + Send>>,
+    // Drop the reader before its log, including on early stream release.
+    log: Option<PrivateLog>,
 }
 
 impl Iterator for PanicBoundaryReader {
@@ -40,6 +80,7 @@ impl Iterator for PanicBoundaryReader {
         };
         // EOF, errors and panics all release the reader and stop future pulls.
         self.inner = None;
+        self.log = None;
         result
     }
 }
@@ -52,10 +93,12 @@ impl RecordBatchReader for PanicBoundaryReader {
 
 pub(crate) fn record_batch_stream(
     reader: Box<dyn RecordBatchReader + Send>,
+    log: Option<PrivateLog>,
 ) -> FFI_ArrowArrayStream {
     FFI_ArrowArrayStream::new(Box::new(PanicBoundaryReader {
         schema: reader.schema(),
         inner: Some(reader),
+        log,
     }))
 }
 
@@ -139,7 +182,26 @@ mod tests {
             }
             Ok(batch.clone())
         });
-        record_batch_stream(Box::new(RecordBatchIterator::new(batches, schema)))
+        record_batch_stream(Box::new(RecordBatchIterator::new(batches, schema)), None)
+    }
+
+    #[test]
+    fn private_log_follows_a_stream_released_on_another_thread() {
+        let session = std::env::temp_dir();
+        let root = session.join(format!(".delta-sharing-snapshot-{}", std::process::id()));
+        let table = root.join("table");
+        let dir = table.join("_delta_log");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("00000000000000000000.json"), b"").unwrap();
+        let log = PrivateLog::new(table.to_str().unwrap(), session.to_str().unwrap()).unwrap();
+        let batch = fixture_batch();
+        let schema = batch.schema();
+        let reader = RecordBatchIterator::new([Ok(batch)].into_iter(), schema);
+        let stream = record_batch_stream(Box::new(reader), Some(log));
+        assert!(dir.is_dir());
+        std::thread::spawn(move || drop(stream)).join().unwrap();
+        assert!(!root.exists());
     }
 
     #[test]

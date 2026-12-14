@@ -105,11 +105,11 @@ synthetic_file_action <- function(file, response_format, operation) {
 with_failed_log_cleanup <- function(root, code) {
   on.exit(try(fs::dir_delete(root), silent = TRUE))
   result <- force(code)
-  on.exit(NULL) # Keep the log once preparation succeeds.
+  on.exit(NULL)
   result
 }
 
-# Successful logs retain their session lifetime so lazy readers remain valid.
+# The caller owns this directory until it transfers it to a native stream.
 prepare_log <- function(write) {
   root <- fs::file_temp(pattern = log_root_prefix)
   with_failed_log_cleanup(root, {

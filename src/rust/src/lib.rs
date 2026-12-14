@@ -75,6 +75,12 @@ where
     }
 }
 
+struct ScanInputs {
+    location: String,
+    columns: Option<Vec<String>>,
+    log: Option<stream::PrivateLog>,
+}
+
 /// Copy the borrowed C inputs shared by snapshot and CDF readers.
 ///
 /// # Safety
@@ -83,9 +89,10 @@ where
 /// must contain at least `column_count` readable pointers for this call.
 unsafe fn read_scan_inputs(
     table_location: *const c_char,
+    session_dir: *const c_char,
     columns: *const *const c_char,
     column_count: usize,
-) -> Result<(String, Option<Vec<String>>), String> {
+) -> Result<ScanInputs, String> {
     if table_location.is_null() {
         return Err("`table_location` pointer is NULL".to_string());
     }
@@ -94,8 +101,22 @@ unsafe fn read_scan_inputs(
         .to_str()
         .map_err(|_| "`table_location` must be valid UTF-8".to_string())?
         .to_owned();
+    let log = if session_dir.is_null() {
+        None
+    } else {
+        // SAFETY: the caller keeps this non-null string alive for the call.
+        let session = unsafe { CStr::from_ptr(session_dir) }
+            .to_str()
+            .map_err(|_| "`session_dir` must be valid UTF-8".to_string())?;
+        Some(stream::PrivateLog::new(&location, session)?)
+    };
+    let mut inputs = ScanInputs {
+        location,
+        columns: None,
+        log,
+    };
     if column_count == 0 {
-        return Ok((location, None));
+        return Ok(inputs);
     }
     if columns.is_null() {
         return Err("`columns` pointer is NULL for a non-empty projection".to_string());
@@ -113,26 +134,27 @@ unsafe fn read_scan_inputs(
             .map_err(|_| format!("`columns[[{}]]` must be valid UTF-8", index + 1))?;
         projected.push(name.to_owned());
     }
-    Ok((location, Some(projected)))
+    inputs.columns = Some(projected);
+    Ok(inputs)
 }
 
 /// Populate a nanoarrow-owned ArrowArrayStream from a prepared local Delta table.
 ///
-/// This is the complete native reader boundary: R owns all control-plane work
-/// and passes only a local table location plus projection, exact limit, and
-/// output batch-size controls.
+/// R owns the control plane. A non-null `session_dir` transfers ownership of
+/// the private synthetic log. Direct local table scans pass NULL.
 ///
 /// # Safety
 ///
 /// `destination` must point to writable, aligned storage for an uninitialized
-/// Arrow C Stream owned by nanoarrow. `table_location` and every entry in
-/// `columns` must be valid NUL-terminated strings for the duration of the call.
+/// Arrow C Stream owned by nanoarrow. `table_location`, a non-null `session_dir`,
+/// and each column name must be NUL-terminated for the duration of the call.
 /// `columns` may be NULL only when `column_count` is zero. `error_buffer`, when
 /// non-null, must point to `error_capacity` writable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn delta_sharing_native_populate_snapshot_stream(
     destination: *mut FFI_ArrowArrayStream,
     table_location: *const c_char,
+    session_dir: *const c_char,
     columns: *const *const c_char,
     column_count: usize,
     has_limit: c_int,
@@ -149,17 +171,17 @@ pub unsafe extern "C" fn delta_sharing_native_populate_snapshot_stream(
         }
 
         // SAFETY: these pointers have the lifetime and layout required above.
-        let (table_location, projected_columns) =
-            unsafe { read_scan_inputs(table_location, columns, column_count) }?;
+        let inputs =
+            unsafe { read_scan_inputs(table_location, session_dir, columns, column_count) }?;
         let options = SnapshotReadOptions::try_new(
-            table_location,
-            projected_columns,
+            inputs.location,
+            inputs.columns,
             (has_limit == 1).then_some(limit),
             batch_size as usize,
         )?;
         stream::populate_stream(destination, || {
             let reader = kernel::adapter::snapshot_reader(options)?;
-            Ok(stream::record_batch_stream(reader))
+            Ok(stream::record_batch_stream(reader, inputs.log))
         })
     })
 }
@@ -178,6 +200,7 @@ pub unsafe extern "C" fn delta_sharing_native_populate_snapshot_stream(
 pub unsafe extern "C" fn delta_sharing_native_populate_cdf_stream(
     destination: *mut FFI_ArrowArrayStream,
     table_location: *const c_char,
+    session_dir: *const c_char,
     columns: *const *const c_char,
     column_count: usize,
     start_version: u64,
@@ -190,18 +213,18 @@ pub unsafe extern "C" fn delta_sharing_native_populate_cdf_stream(
         let destination = NonNull::new(destination)
             .ok_or_else(|| "nanoarrow stream pointer is NULL".to_string())?;
         // SAFETY: these pointers have the lifetime and layout required above.
-        let (table_location, projected_columns) =
-            unsafe { read_scan_inputs(table_location, columns, column_count) }?;
+        let inputs =
+            unsafe { read_scan_inputs(table_location, session_dir, columns, column_count) }?;
         let options = CdfReadOptions::try_new(
-            table_location,
-            projected_columns,
+            inputs.location,
+            inputs.columns,
             start_version,
             end_version,
             batch_size as usize,
         )?;
         stream::populate_stream(destination, || {
             let reader = kernel::adapter::cdf_reader(options)?;
-            Ok(stream::record_batch_stream(reader))
+            Ok(stream::record_batch_stream(reader, inputs.log))
         })
     })
 }

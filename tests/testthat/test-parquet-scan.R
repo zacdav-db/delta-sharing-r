@@ -56,8 +56,15 @@ test_that("eager Parquet snapshots match Kernel before and after cache reuse", {
   withr::defer(fs::dir_delete(tbl$cache_path))
   snap <- tbl$snapshot(response_format = "parquet")
   scan <- scan_plain_parquet
+  prepare <- prepare_log
+  roots <- character()
   used <- logical()
   testthat::local_mocked_bindings(
+    prepare_log = function(write) {
+      log <- prepare(write)
+      roots <<- c(roots, log$root)
+      log
+    },
     scan_plain_parquet = function(...) {
       result <- scan(...)
       used <<- c(used, !is.null(result))
@@ -65,6 +72,7 @@ test_that("eager Parquet snapshots match Kernel before and after cache reuse", {
     }
   )
   first <- snap$to_arrow(batch_size = 1L)
+  expect_false(fs::dir_exists(roots[[1L]]))
   reader <- snap$to_arrow_reader(batch_size = 1L)
   withr::defer(reader$Close())
   expect_true(first$schema$Equals(reader$schema, check_metadata = TRUE))
@@ -102,6 +110,7 @@ test_that("eager Parquet snapshots match Kernel before and after cache reuse", {
   files[[2]] <- file_action(broken)
   expect_error(snap$to_arrow(), "Delta Kernel data scan failed", fixed = TRUE)
   expect_identical(used, c(TRUE, TRUE, FALSE, FALSE))
+  expect_false(any(fs::dir_exists(roots)))
 })
 
 test_that("reads requiring Delta semantics keep their Kernel plan", {

@@ -382,6 +382,7 @@ prepare_snapshot_read <- function(
     log$root,
     native_snapshot_stream(
       table_location = log$path,
+      private_log = TRUE,
       columns = spec$columns,
       limit = spec$limit,
       batch_size = batch_size
@@ -414,6 +415,7 @@ sharing_changes_stream <- function(
     log$root,
     native_cdf_stream(
       table_location = log$path,
+      private_log = TRUE,
       start_version = log$start_version,
       end_version = log$end_version,
       columns = spec$columns,
