@@ -425,7 +425,14 @@ sharing_changes_stream <- function(
 # ---- Materializers ---------------------------------------------------------
 
 sharing_stream_to_arrow_reader <- function(stream) {
-  arrow::RecordBatchReader$import_from_c(stream)
+  # Force construction outside the handler so a failed promise isn't retried
+  # during cleanup. A successful import transfers ownership to the reader.
+  force(stream)
+  with_native_stream_conditions(
+    arrow::RecordBatchReader$import_from_c(stream),
+    operation = "read_arrow_stream",
+    stream = stream
+  )
 }
 
 sharing_stream_to_arrow <- function(
@@ -433,12 +440,8 @@ sharing_stream_to_arrow <- function(
   parquet_paths = NULL,
   batch_size = 65536L
 ) {
-  force(stream)
-  on.exit(release_materializer_stream(stream), add = TRUE)
   reader <- sharing_stream_to_arrow_reader(stream)
-  # Import moves stream ownership into the Arrow reader. Closing the original
-  # R pointer alone cannot release it after an eager read.
-  on.exit(try(reader$Close(), silent = TRUE), add = TRUE)
+  on.exit(try(reader$Close(), silent = TRUE))
   with_native_stream_conditions(
     {
       if (length(parquet_paths)) {
@@ -447,33 +450,19 @@ sharing_stream_to_arrow <- function(
       }
       reader$read_table()
     },
-    operation = "read_arrow_stream",
-    stream = stream
+    operation = "read_arrow_stream"
   )
 }
 
 sharing_stream_to_tibble <- function(stream) {
-  force(stream)
-  on.exit(release_materializer_stream(stream), add = TRUE)
+  table <- sharing_stream_to_arrow(stream)
   previous <- options(arrow.int64_downcast = FALSE)
-  on.exit(options(previous), add = TRUE)
-  reader <- with_native_stream_conditions(
-    sharing_stream_to_arrow_reader(stream),
-    operation = "read_arrow_stream",
-    stream = stream
-  )
-  # Import moves ownership to the reader. Close it before restoring options,
-  # including when reading or conversion fails.
-  on.exit(try(reader$Close(), silent = TRUE), add = TRUE, after = FALSE)
+  on.exit(options(previous))
   with_native_stream_conditions(
     {
-      table <- reader$read_table()
-      for (column in table$columns) {
-        check_arrow_integer64(column)
-      }
+      check_arrow_integer64(table$columns)
       tibble::as_tibble(as.data.frame(table))
     },
-    operation = "read_arrow_stream",
-    stream = stream
+    operation = "read_arrow_stream"
   )
 }

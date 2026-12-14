@@ -432,13 +432,56 @@ test_that("failed Arrow imports release the stream and restore options", {
   )
   withr::local_options(arrow.int64_downcast = TRUE)
   testthat::local_mocked_bindings(
-    sharing_stream_to_arrow_reader = function(stream) stop("import failed"),
-    .package = "delta.sharing"
+    RecordBatchReader = list(import_from_c = function(stream) {
+      force(stream)
+      stop("import failed")
+    }),
+    .package = "arrow"
   )
 
-  expect_error(reader$to_tibble(), "import failed", fixed = TRUE)
-  expect_identical(state$released, 1L)
-  expect_identical(getOption("arrow.int64_downcast"), TRUE)
+  for (method in c("to_tibble", "to_arrow", "to_arrow_reader")) {
+    state$released <- 0L
+    expect_error(reader[[method]](), "import failed", fixed = TRUE)
+    expect_identical(state$released, 1L)
+    expect_identical(getOption("arrow.int64_downcast"), TRUE)
+  }
+})
+
+test_that("BIGINT validation sees the minimum in a later batch after nulls", {
+  batches <- purrr::map(
+    c(NA_character_, "1", "-9223372036854775808"),
+    function(value) {
+      batch <- arrow::RecordBatch$create(id = automatic_int64_array(value))
+      nanoarrow::as_nanoarrow_array(batch)
+    }
+  )
+  expect_error(
+    automatic_int64_reader(batches)$to_tibble(),
+    class = "delta_sharing_unsupported_error"
+  )
+})
+
+test_that("nested BIGINT checks follow later chunks and sliced list offsets", {
+  values <- list(c("42", NA_character_), c("1", "-9223372036854775808"))
+  for (list_type in list(
+    arrow::list_of,
+    arrow::large_list_of,
+    \(type) arrow::fixed_size_list_of(type, 2L)
+  )) {
+    items <- arrow::Array$create(values, type = list_type(arrow::utf8()))
+    nested <- arrow::StructArray$create(
+      label = c("a", "b"),
+      items = items$cast(list_type(arrow::int64()))
+    )
+    valid <- nested$Slice(0L, 1L)
+    first <- arrow::chunked_array(valid, valid)
+    last <- arrow::chunked_array(valid, nested$Slice(1L, 1L))
+    expect_no_error(check_arrow_integer64(list(first)))
+    expect_error(
+      check_arrow_integer64(list(first, last)),
+      class = "delta_sharing_unsupported_error"
+    )
+  }
 })
 
 test_that("Arrow materializers retain the full signed BIGINT range", {

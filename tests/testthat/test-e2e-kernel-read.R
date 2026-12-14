@@ -123,8 +123,6 @@ test_that("the native stream boundary translates user interrupts", {
 })
 
 test_that("a reader exposes the kernel stream as an Arrow reader", {
-  skip_if_not_installed("arrow")
-
   LocalSharingReader <- R6::R6Class(
     "LocalSharingReader",
     inherit = SharingReader,
@@ -147,7 +145,6 @@ test_that("a reader exposes the kernel stream as an Arrow reader", {
 })
 
 test_that("Arrow materialization exhausts its native stream", {
-  skip_if_not_installed("arrow")
   stream <- native_snapshot_stream(
     fixture_table("local-table"),
     batch_size = 2L
@@ -161,7 +158,6 @@ test_that("Arrow materialization exhausts its native stream", {
 })
 
 test_that("Arrow materialization preserves native stream failures", {
-  skip_if_not_installed("arrow")
   stream <- native_snapshot_stream(
     corrupt_snapshot_fixture(),
     batch_size = 2L
@@ -393,6 +389,20 @@ test_that("interruptible streams preserve non-pull methods", {
     simpleError(native_stream_interrupt_message)
   ))
   expect_false(native_stream_was_interrupted(simpleError("other")))
+})
+
+test_that("a directly pulled batch survives early stream release", {
+  stream <- native_snapshot_stream(
+    fixture_table("local-table"),
+    columns = "id",
+    batch_size = 2L
+  )
+  batch <- stream$get_next()
+  stream$release()
+  data <- nanoarrow::convert_array(batch)
+  expect_identical(names(data), "id")
+  expect_equal(nrow(data), 2L)
+  expect_false(anyNA(data$id))
 })
 
 test_that("public snapshot readers materialize through mocked local files", {

@@ -1,5 +1,4 @@
 test_that("DuckDB queries lazy snapshot readers", {
-  skip_if_not_installed("arrow")
   skip_if_not_installed("DBI")
   skip_if_not_installed("duckdb")
 
@@ -35,7 +34,6 @@ test_that("DuckDB queries lazy snapshot readers", {
 })
 
 test_that("DuckDB queries eager Arrow tables", {
-  skip_if_not_installed("arrow")
   skip_if_not_installed("DBI")
   skip_if_not_installed("duckdb")
 
@@ -60,7 +58,6 @@ test_that("DuckDB queries eager Arrow tables", {
 })
 
 test_that("DuckDB early completion preserves outstanding Arrow reads", {
-  skip_if_not_installed("arrow")
   skip_if_not_installed("DBI")
   skip_if_not_installed("duckdb")
 
@@ -124,7 +121,6 @@ test_that("DuckDB early completion preserves outstanding Arrow reads", {
 })
 
 test_that("DuckDB queries CDF metadata columns", {
-  skip_if_not_installed("arrow")
   skip_if_not_installed("DBI")
   skip_if_not_installed("duckdb")
 

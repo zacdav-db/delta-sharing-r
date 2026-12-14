@@ -2,6 +2,20 @@
 
 - Removed `demo_profile()` because the public example share is unavailable.
   Use `sharing_client()` with a profile supplied by your data provider.
+- Encode share, schema and table names as individual URL segments, including
+  on subsequent pages. Stop on repeated page tokens and server errors reported
+  at the end of a stream.
+- Preserve fractional seconds in `POSIXct` query bounds. Keep change feed
+  metadata and files together at large commit versions and check the returned
+  range before downloading files.
+- Use the downloaded file size when a server omits it. Check sizes across
+  duplicate file IDs, reject non-file cache entries and retain existing files
+  if a replacement fails.
+- Speed up reads with many files by reusing the cache directory URL and
+  verified sizes, publishing downloads in batches and encoding matching
+  Delta log actions together.
+- Release native streams when Arrow reader import fails. Check BIGINT values
+  across batches in one operation, including values in structs, lists and maps.
 
 # delta.sharing 0.2.1
 
