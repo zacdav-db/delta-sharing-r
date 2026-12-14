@@ -13,7 +13,7 @@ validate_read_columns <- function(columns, operation) {
     !is.character(columns) ||
       length(columns) == 0L ||
       anyNA(columns) ||
-      any(!nzchar(columns))
+      !all(nzchar(columns))
   ) {
     abort(
       "{.arg columns} must be NULL or a character vector of non-empty names.",
@@ -37,7 +37,7 @@ validate_read_columns <- function(columns, operation) {
 #' its Arrow and data-frame materializers.
 #'
 #' @keywords internal
-SharingReader <- R6::R6Class(
+SharingReader <- R6Class(
   "SharingReader",
   cloneable = FALSE,
   public = list(
@@ -163,7 +163,7 @@ SharingReader <- R6::R6Class(
 #' `to_data_frame()`.
 #'
 #' @export
-SharingSnapshot <- R6::R6Class(
+SharingSnapshot <- R6Class(
   "SharingSnapshot",
   inherit = SharingReader,
   cloneable = FALSE,
@@ -249,7 +249,7 @@ SharingSnapshot <- R6::R6Class(
 #' by `SharingTable$changes()`. The sharing server validates the supplied bounds.
 #'
 #' @export
-SharingChanges <- R6::R6Class(
+SharingChanges <- R6Class(
   "SharingChanges",
   inherit = SharingReader,
   cloneable = FALSE,

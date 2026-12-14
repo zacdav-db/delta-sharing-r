@@ -16,7 +16,7 @@ sharing_table_identifier <- function(name, schema = NULL, share = NULL) {
     }
     parts <- strsplit(name, ".", fixed = TRUE)[[1]]
     # strsplit() drops a final empty component.
-    if (length(parts) != 3L || endsWith(name, ".") || any(!nzchar(parts))) {
+    if (length(parts) != 3L || endsWith(name, ".") || !all(nzchar(parts))) {
       abort(
         "A compact table name must have exactly three non-empty \
          dot-separated parts.",

@@ -32,7 +32,7 @@ sharing_client <- function(profile) {
 #' Most users call [sharing_client()] rather than `SharingClient$new()`.
 #'
 #' @export
-SharingClient <- R6::R6Class(
+SharingClient <- R6Class(
   classname = "SharingClient",
   cloneable = FALSE,
   public = list(

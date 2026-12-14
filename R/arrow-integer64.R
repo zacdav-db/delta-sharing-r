@@ -21,7 +21,7 @@ check_integer64_column <- function(array, minimum) {
       abort(
         c(
           "Cannot convert BIGINT -9223372036854775808 to R integer64.",
-          "i" = "bit64 reserves that value for NA.",
+          "x" = "bit64 reserves that value for NA.",
           "i" = "Use to_arrow() or to_arrow_reader() to retain this value."
         ),
         type = "unsupported",

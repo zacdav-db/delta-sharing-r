@@ -9,18 +9,18 @@
 # to httr2, openssl, the token endpoint, or the sharing server when it is used.
 
 # Read a profile file or accept an already-parsed profile list.
-read_profile <- function(source) {
-  if (is.list(source)) {
-    return(source)
+read_profile <- function(profile) {
+  if (is.list(profile)) {
+    return(profile)
   }
-  if (!is_scalar_character(source)) {
+  if (!is_scalar_character(profile)) {
     abort(
       "{.arg profile} must be a file path or a list.",
       type = "validation",
       operation = "sharing_profile"
     )
   }
-  path <- fs::path_expand(source)
+  path <- fs::path_expand(profile)
   if (!fs::file_exists(path)) {
     abort(
       "The profile file {.path {path}} does not exist.",
@@ -180,8 +180,8 @@ parse_profile_auth <- function(profile, version) {
 }
 
 # Parse a profile source into the plain list the client holds internally.
-sharing_profile_parse <- function(source) {
-  profile <- read_profile(source)
+sharing_profile_parse <- function(profile) {
+  profile <- read_profile(profile)
   version <- parse_profile_version(profile)
   credentials <- parse_profile_auth(profile, version)
   list(

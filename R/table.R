@@ -25,7 +25,7 @@
 #' row filter.
 #'
 #' @export
-SharingTable <- R6::R6Class(
+SharingTable <- R6Class(
   classname = "SharingTable",
   cloneable = FALSE,
   public = list(
