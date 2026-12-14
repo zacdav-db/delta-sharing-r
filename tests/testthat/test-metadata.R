@@ -17,6 +17,19 @@ test_that("table version uses a bodyless HEAD on the table path", {
   expect_match(seen$path, "/tables/orders$")
 })
 
+test_that("version supports servers that only implement the GET route", {
+  table <- test_client()$table("sales.default.orders")
+  for (status in c(405L, 501L)) {
+    httr2::local_mocked_responses(function(req) {
+      if (req$method == "HEAD") return(httr2::response(status))
+      expect_identical(req$method, "GET")
+      expect_match(req$url, "/tables/orders/version$")
+      httr2::response(200, headers = list(`delta-table-version` = "42"))
+    })
+    expect_equal(table$version(), 42)
+  }
+})
+
 test_that("wire projections do not silently coerce or truncate values", {
   expect_identical(wire_integer(3), 3L)
   expect_identical(wire_integer(NULL), NA_integer_)
@@ -224,6 +237,36 @@ test_that("failed format negotiation is not cached", {
   expect_identical(state$requests, 2L)
 })
 
+test_that("metadata and format negotiation reject a terminal stream error", {
+  response <- delta_metadata_response()
+  response$body <- c(
+    response$body,
+    charToRaw('\n{"endStreamAction":{"errorMessage":"metadata failed"}}')
+  )
+  httr2::local_mocked_responses(list(
+    response,
+    response,
+    delta_metadata_response(capabilities = "responseformat=parquet")
+  ))
+  profile <- test_profile()
+  auth <- sharing_auth_context(profile)
+  identifier <- sharing_table_identifier("sales.default.orders")
+  expect_error(
+    sharing_table_metadata(profile, auth, identifier),
+    "metadata failed",
+    class = "delta_sharing_protocol_error"
+  )
+  expect_error(
+    resolve_query_format(profile, auth, identifier, "auto"),
+    "metadata failed",
+    class = "delta_sharing_protocol_error"
+  )
+  expect_identical(
+    resolve_query_format(profile, auth, identifier, "auto"),
+    "parquet"
+  )
+})
+
 test_that("metadata parsing warms automatic format negotiation", {
   profile <- test_profile()
   auth <- sharing_auth_context(profile)
@@ -266,6 +309,25 @@ test_that("format negotiation falls back to parquet", {
   )
 })
 
+test_that("format negotiation matches a complete response format capability", {
+  profile <- test_profile()
+  identifier <- sharing_table_identifier("sales.default.orders")
+  httr2::local_mocked_responses(list(
+    delta_metadata_response(
+      capabilities = "other=1; ResponseFormat = Delta ;x=2"
+    ),
+    delta_metadata_response(capabilities = "otherresponseformat=delta"),
+    delta_metadata_response(capabilities = "responseformat=deltax")
+  ))
+  for (format in c("delta", "parquet", "parquet")) {
+    auth <- sharing_auth_context(profile)
+    expect_identical(
+      resolve_query_format(profile, auth, identifier, "auto"),
+      format
+    )
+  }
+})
+
 test_that("metadata protocol validation rejects invalid wire responses", {
   invalid_version <- httr2::response(
     200,
@@ -286,14 +348,40 @@ test_that("metadata protocol validation rejects invalid wire responses", {
     ),
     "NAs introduced by coercion"
   )
+  for (invalid in c(
+    "{not-json",
+    "{}",
+    '{"protocol":null,"file":null,"metaData":null}',
+    '[{"protocol":{}}]',
+    '{"protocol":{}},{"metaData":{}}',
+    '{"protocol":{"deltaProtocol":false}}',
+    '{"metaData":{"deltaMetadata":"invalid"}}',
+    '{"file":{},"metaData":{}}',
+    '{"file":{"id":"a"},"file":{"id":"b"}}',
+    '{"endStreamAction":true}',
+    '{"file":"invalid"}',
+    '{"metaData":1}'
+  )) {
+    expect_error(
+      parse_ndjson_lines(invalid, "metadata"),
+      class = "delta_sharing_protocol_error"
+    )
+  }
   expect_error(
-    parse_ndjson_lines("{not-json", "metadata"),
+    parse_table_actions(httr2::response(200), "metadata"),
     class = "delta_sharing_protocol_error"
   )
   expect_length(parse_ndjson_lines("\n \n", "metadata"), 0L)
   expect_equal(
     parse_ndjson_lines('{"a":1}\n\n {"b":[2,3]}\n', "metadata"),
     list(list(a = 1L), list(b = list(2L, 3L)))
+  )
+  expect_length(
+    parse_ndjson_lines(
+      '{"file":null,"protocol":{"minReaderVersion":1}}',
+      "read"
+    ),
+    1L
   )
 })
 
@@ -371,4 +459,25 @@ test_that("schema inspection rejects missing and malformed schemas", {
     test_client()$table("sales.default.events")$schema(),
     class = "delta_sharing_protocol_error"
   )
+})
+
+test_that("struct schemas must contain a printable array of fields", {
+  table <- test_client()$table("sales.default.invalid_schema")
+  for (schema in c(
+    '{"type":"struct"}',
+    '{"type":"struct","fields":{}}',
+    '{"type":"struct","fields":"invalid"}',
+    '{"type":"struct","fields":[{"type":"long"}]}',
+    '{"type":"struct","fields":[{"name":["id"],"type":"long"}]}'
+  )) {
+    body <- ndjson_body(list(
+      list(protocol = list(minReaderVersion = 1L)),
+      list(metaData = list(schemaString = schema))
+    ))
+    httr2::local_mocked_responses(list(httr2::response(
+      200,
+      body = charToRaw(body)
+    )))
+    expect_error(table$schema(), class = "delta_sharing_protocol_error")
+  }
 })

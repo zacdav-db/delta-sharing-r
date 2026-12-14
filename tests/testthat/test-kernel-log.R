@@ -23,10 +23,7 @@ test_that("delta format writes protocol, metadata, and verbatim actions", {
   )
   lines <- c(
     synthetic_log_header("delta", proto, meta, "read"),
-    purrr::map_chr(
-      files,
-      \(file) log_json_line(synthetic_file_action(file, "delta", "read"))
-    )
+    log_json_lines(purrr::map(files, synthetic_file_action, "delta", "read"))
   )
 
   expect_length(lines, 4L)
@@ -54,10 +51,7 @@ test_that("parquet format synthesizes a flat add with object-valued maps", {
   )
   lines <- c(
     synthetic_log_header("parquet", proto, meta, "read"),
-    purrr::map_chr(
-      files,
-      \(file) log_json_line(synthetic_file_action(file, "parquet", "read"))
-    )
+    log_json_lines(purrr::map(files, synthetic_file_action, "parquet", "read"))
   )
 
   add <- jsonlite::fromJSON(lines[[3]])
@@ -67,6 +61,36 @@ test_that("parquet format synthesizes a flat add with object-valued maps", {
   # empty configuration must serialize as an object, not an array
   metaline <- jsonlite::fromJSON(lines[[2]], simplifyVector = FALSE)
   expect_true(is.list(metaline$metaData$configuration))
+})
+
+test_that("batched log lines preserve each action and its field order", {
+  actions <- purrr::map(seq_len(32L), function(i) {
+    list(
+      add = list(
+        path = paste0("file:///dir%20name/", i),
+        size = if (i == 1L) 4294967297 else i,
+        modificationTime = 1715064662900 + i,
+        dataChange = i %% 2L == 0L,
+        partitionValues = list(year = as.character(i)),
+        tags = as_json_map(NULL),
+        stats = '{"numRecords":123}',
+        deletionVector = list(storageType = "p", offset = NULL),
+        extra = NULL
+      )
+    )
+  })
+  check_lines <- function(actions) {
+    expect_identical(
+      log_json_lines(actions),
+      unname(purrr::map_chr(actions, encode_json))
+    )
+  }
+  check_lines(actions)
+  actions[[2L]]$add$stats <- NULL
+  check_lines(actions)
+  actions[[1L]] <- list(remove = list(path = "file:///old"))
+  check_lines(actions)
+  expect_identical(log_json_lines(list()), character())
 })
 
 test_that("prepare_log writes the session-temporary layout", {

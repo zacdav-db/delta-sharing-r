@@ -32,9 +32,7 @@ capability_header <- function(response_format = "auto", for_cdf = FALSE) {
   )
 }
 
-# Resolve "auto" to a single concrete format by asking the metadata endpoint
-# (which accepts both) and reading the format the server chose from its
-# response capabilities header. delta/parquet are returned unchanged.
+# Length prefixes keep components containing separators unambiguous.
 table_cache_key <- function(identifier) {
   parts <- purrr::map_chr(
     c("share", "schema", "table"),
@@ -43,37 +41,31 @@ table_cache_key <- function(identifier) {
   paste0(nchar(parts, type = "bytes"), ":", parts, collapse = "|")
 }
 
-cached_response_format <- function(auth, identifier) {
-  auth$response_format_cache[[table_cache_key(identifier)]]
-}
-
 remember_response_format <- function(auth, identifier, response_format) {
   auth$response_format_cache[[table_cache_key(identifier)]] <- response_format
   response_format
 }
 
-resolve_query_format <- function(
-  profile,
-  auth,
-  identifier,
-  requested
-) {
+# Resolve "auto" from the response capabilities header once per table.
+resolve_query_format <- function(profile, auth, identifier, requested) {
   if (!identical(requested, "auto")) {
     return(requested)
   }
-  cached <- cached_response_format(auth, identifier)
+  cached <- auth$response_format_cache[[table_cache_key(identifier)]]
   if (!is.null(cached)) {
     return(cached)
   }
-  req <- metadata_request(profile, auth, identifier, "auto")
-  resp <- httr2::req_perform(req)
+  resp <- fetch_metadata(profile, auth, identifier)
+  # A successful HTTP status can still carry a terminal error. Never cache
+  # a format negotiated by a failed request.
+  if (httr2::resp_has_body(resp)) parse_ndjson_response(resp, "read")
   caps <- httr2::resp_header(resp, "delta-sharing-capabilities") %||% ""
-  resolved <- if (grepl("responseformat=delta", caps, fixed = TRUE)) {
-    "delta"
-  } else {
-    "parquet"
-  }
-  remember_response_format(auth, identifier, resolved)
+  delta <- grepl(
+    "(^|;)\\s*responseformat\\s*=\\s*delta\\s*(;|$)",
+    caps,
+    ignore.case = TRUE
+  )
+  remember_response_format(auth, identifier, if (delta) "delta" else "parquet")
 }
 
 table_path <- function(identifier) {
@@ -87,27 +79,15 @@ table_path <- function(identifier) {
   )
 }
 
-metadata_request <- function(
-  profile,
-  auth,
-  identifier,
-  response_format = "auto"
-) {
-  req <- sharing_request(
-    profile,
-    auth,
-    c(table_path(identifier), "metadata"),
-    method = "GET"
-  )
-  httr2::req_headers(
-    req,
-    `delta-sharing-capabilities` = capability_header(response_format)
-  )
+fetch_metadata <- function(profile, auth, identifier) {
+  sharing_request(profile, auth, c(table_path(identifier), "metadata")) |>
+    httr2::req_headers(`delta-sharing-capabilities` = capability_header()) |>
+    httr2::req_perform()
 }
 
 parse_version_header <- function(resp, operation) {
   value <- as.numeric(httr2::resp_header(resp, "delta-table-version"))
-  if (!rlang::is_scalar_integerish(value, finite = TRUE) || value < 0) {
+  if (!is_nonnegative_whole(value)) {
     abort(
       "The server did not return a valid table version.",
       type = "protocol",
@@ -164,6 +144,88 @@ print.delta_sharing_schema <- function(x, ...) {
   invisible(x)
 }
 
+parse_ndjson_response <- function(resp, operation) {
+  actions <- if (httr2::resp_has_body(resp)) {
+    parse_ndjson_lines(httr2::resp_body_string(resp), operation)
+  }
+  if (!length(actions)) {
+    abort(
+      "The server returned an empty action stream.",
+      type = "protocol",
+      operation = operation
+    )
+  }
+  list(
+    items = actions,
+    nextPageToken = find_next_page_token(actions, operation)
+  )
+}
+
+# All action streams can fail after HTTP headers have been sent. Only query
+# responses use the optional cursor, but metadata must check errors too.
+find_next_page_token <- function(actions, operation) {
+  index <- purrr::detect_index(actions, \(x) !is.null(x[["endStreamAction"]]))
+  if (index == 0L) return(NULL)
+  terminal <- actions[[index]][["endStreamAction"]]
+  status <- terminal[["httpStatusErrorCode"]]
+  message <- terminal[["errorMessage"]] %||% ""
+  if (
+    index != length(actions) ||
+      (!is.null(status) && !is_nonnegative_whole(status)) ||
+      (!identical(message, "") && !is_scalar_character(message))
+  ) {
+    abort(
+      "The server returned an invalid end-of-stream action.",
+      type = "protocol",
+      operation = operation
+    )
+  }
+  if (!is.null(status) && status >= 400 && !nzchar(message)) {
+    message <- paste("HTTP", status)
+  }
+  if (nzchar(message)) {
+    abort(
+      "The server ended the query with an error: {message}",
+      type = "protocol",
+      operation = operation,
+      status_code = status
+    )
+  }
+  terminal[["nextPageToken"]]
+}
+
+# Check known envelopes before accessing their fields. Providers can include
+# other action types or null placeholders for actions absent from a line.
+is_stream_action <- function(action) {
+  if (!is_json_object(action)) return(FALSE)
+  if (length(action) > 1L && anyDuplicated(names(action))) return(FALSE)
+  seen <- FALSE
+  for (i in seq_along(action)) {
+    key <- names(action)[[i]]
+    value <- action[[i]]
+    if (
+      is.null(value) ||
+        !key %in%
+          c("protocol", "metaData", "metadata", "file", "endStreamAction")
+    ) {
+      next
+    }
+    if (seen || !is_json_object(value)) return(FALSE)
+    if (key == "file" && !length(value)) return(FALSE)
+    nested <- switch(
+      key,
+      protocol = value[["deltaProtocol"]],
+      metaData = ,
+      metadata = value[["deltaMetadata"]]
+    )
+    if (!is.null(nested) && !is_json_object(nested)) return(FALSE)
+    seen <- TRUE
+  }
+  # Keep forward-compatible actions, but a line of only null placeholders
+  # is indistinguishable from a missing file record.
+  seen || purrr::some(action, \(value) !is.null(value))
+}
+
 # Parse one buffered NDJSON page as a JSON array, ignoring empty lines.
 parse_ndjson_lines <- function(text, operation) {
   lines <- strsplit(text, "\n", fixed = TRUE)[[1L]]
@@ -171,25 +233,17 @@ parse_ndjson_lines <- function(text, operation) {
   if (length(lines) == 0L) {
     return(list())
   }
-  parsed <- tryCatch(
-    jsonlite::fromJSON(
-      paste0("[", paste(lines, collapse = ","), "]"),
-      simplifyVector = FALSE
-    ),
-    error = function(cnd) {
-      abort(
-        "The server returned an invalid metadata line.",
-        type = "protocol",
-        operation = operation
-      )
-    }
+  message <- "The server returned an invalid action line."
+  parsed <- parse_protocol_json(
+    paste0("[", paste(lines, collapse = ","), "]"),
+    message,
+    operation
   )
-  if (!purrr::every(parsed, is.list)) {
-    abort(
-      "The server returned an invalid metadata line.",
-      type = "protocol",
-      operation = operation
-    )
+  # A comma between objects on the same line would also parse as an array.
+  if (
+    length(parsed) != length(lines) || !purrr::every(parsed, is_stream_action)
+  ) {
+    abort(message, type = "protocol", operation = operation)
   }
   parsed
 }
@@ -209,18 +263,18 @@ wire_character_vector <- function(x) {
 
 # Extract protocol and metadata actions from the metadata NDJSON body.
 parse_table_actions <- function(resp, operation) {
-  text <- httr2::resp_body_string(resp)
-  actions <- parse_ndjson_lines(text, operation)
+  actions <- parse_ndjson_response(resp, operation)$items
 
   protocol <- NULL
   metadata <- NULL
   response_format <- "parquet"
   for (action in actions) {
-    if (!is.null(action$protocol)) {
-      p <- action$protocol
-      if (!is.null(p$deltaProtocol)) {
+    p <- action[["protocol"]]
+    m <- action[["metaData"]] %||% action[["metadata"]]
+    if (!is.null(p)) {
+      dp <- p[["deltaProtocol"]]
+      if (!is.null(dp)) {
         response_format <- "delta"
-        dp <- p$deltaProtocol
         protocol <- list(
           response_format = "delta",
           min_reader_version = wire_integer(dp$minReaderVersion),
@@ -237,10 +291,9 @@ parse_table_actions <- function(resp, operation) {
           writer_features = character(0)
         )
       }
-    } else if (!is.null(action$metaData) || !is.null(action$metadata)) {
-      m <- if (!is.null(action$metaData)) action$metaData else action$metadata
-      envelope <- if (!is.null(m$deltaMetadata)) m$deltaMetadata else m
-      if (!is.null(m$deltaMetadata)) response_format <- "delta"
+    } else if (!is.null(m)) {
+      envelope <- m[["deltaMetadata"]] %||% m
+      if (!is.null(m[["deltaMetadata"]])) response_format <- "delta"
       metadata <- list(
         id = envelope$id %||% NA_character_,
         name = envelope$name %||% NA_character_,
@@ -272,48 +325,47 @@ parse_table_actions <- function(resp, operation) {
 }
 
 sharing_table_version <- function(profile, auth, identifier) {
-  # A HEAD on the table path returns the version in the `delta-table-version`
-  # header with no body. The protocol also defines a newer `GET .../version`
-  # endpoint, but HEAD is the widely-supported form (the reference server does
-  # not implement `/version`), and both avoid downloading the metadata body.
-  req <- sharing_request(
-    profile,
-    auth,
-    table_path(identifier),
-    method = "HEAD"
+  path <- table_path(identifier)
+  req <- sharing_request(profile, auth, path, method = "HEAD")
+  # Some servers only implement the newer GET route. Retry only when HEAD
+  # is unsupported, preserving authorization and missing-table errors.
+  get_version <- function(cnd) {
+    sharing_request(profile, auth, c(path, "version")) |>
+      httr2::req_perform()
+  }
+  resp <- tryCatch(
+    httr2::req_perform(req),
+    httr2_http_405 = get_version,
+    httr2_http_501 = get_version
   )
-  resp <- httr2::req_perform(req)
   parse_version_header(resp, "table_version")
 }
 
-sharing_table_protocol <- function(profile, auth, identifier) {
-  req <- metadata_request(profile, auth, identifier)
-  resp <- httr2::req_perform(req)
-  parsed <- parse_table_actions(resp, "table_protocol")
+fetch_table_actions <- function(profile, auth, identifier, operation) {
+  resp <- fetch_metadata(profile, auth, identifier)
+  parsed <- parse_table_actions(resp, operation)
+  if (operation == "table_metadata") {
+    parsed$table_version <- parse_version_header(resp, operation)
+  }
   remember_response_format(auth, identifier, parsed$response_format)
+  parsed
+}
+
+sharing_table_protocol <- function(profile, auth, identifier) {
+  parsed <- fetch_table_actions(profile, auth, identifier, "table_protocol")
   structure(parsed$protocol, class = c("delta_sharing_protocol", "list"))
 }
 
 sharing_table_metadata <- function(profile, auth, identifier) {
-  req <- metadata_request(profile, auth, identifier)
-  resp <- httr2::req_perform(req)
-  version <- parse_version_header(resp, "table_metadata")
-  parsed <- parse_table_actions(resp, "table_metadata")
-  remember_response_format(auth, identifier, parsed$response_format)
+  parsed <- fetch_table_actions(profile, auth, identifier, "table_metadata")
   structure(
-    c(
-      list(table_version = version, response_format = parsed$response_format),
-      parsed$metadata
-    ),
+    c(parsed[c("table_version", "response_format")], parsed$metadata),
     class = c("delta_sharing_metadata", "list")
   )
 }
 
 sharing_table_schema <- function(profile, auth, identifier) {
-  req <- metadata_request(profile, auth, identifier)
-  resp <- httr2::req_perform(req)
-  parsed <- parse_table_actions(resp, "table_schema")
-  remember_response_format(auth, identifier, parsed$response_format)
+  parsed <- fetch_table_actions(profile, auth, identifier, "table_schema")
   schema_string <- parsed$metadata$schema_string
   if (!is_scalar_character(schema_string)) {
     abort(
@@ -327,7 +379,15 @@ sharing_table_schema <- function(profile, auth, identifier) {
     "The table schema is not a valid struct schema.",
     "table_schema"
   )
-  if (!is.list(schema) || !identical(schema$type, "struct")) {
+  if (
+    !is_json_object(schema) ||
+      !identical(schema[["type"]], "struct") ||
+      !is.list(schema[["fields"]]) ||
+      !is.null(names(schema$fields)) ||
+      !purrr::every(schema$fields, function(field) {
+        is_json_object(field) && is_scalar_character(field[["name"]])
+      })
+  ) {
     abort(
       "The table schema is not a valid struct schema.",
       type = "protocol",

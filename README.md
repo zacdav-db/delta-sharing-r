@@ -29,7 +29,9 @@ Or install the development version from GitHub:
 pak::pak("zacdav-db/delta-sharing-r")
 ```
 
-Installation from source requires Cargo and `rustc >= 1.88`.
+Installation from source requires Cargo and `rustc >= 1.88`. The CRAN source
+archive bundles Rust dependencies. Installing from a Git checkout requires
+network access to fetch any crates missing from the local Cargo cache.
 
 ## Quick start
 
@@ -143,6 +145,4 @@ its selected files have been staged locally.
 | `10,000,000` | `381 MiB` | `28.3 s` | `6.45 s` |
 
 Each end-to-end measurement includes the Delta Sharing request, local log
-construction, Delta Kernel scan, and `tibble` materialization. Reproduce the
-benchmark with
-[`bench/snapshot.R`](https://github.com/zacdav-db/delta-sharing-r/blob/main/bench/snapshot.R).
+construction, Delta Kernel scan, and `tibble` materialization.

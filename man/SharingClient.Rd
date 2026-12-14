@@ -4,157 +4,159 @@
 \alias{SharingClient}
 \title{Delta Sharing client}
 \description{
-Delta Sharing client
-
-Delta Sharing client
-}
-\details{
-A reusable client that owns a parsed profile and its authentication context.
-Discovery and table handles are created from the client. Download
-concurrency is configured on each table handle; query options live on its
-snapshot and changes readers.
-
-Most users call \code{\link[=sharing_client]{sharing_client()}} rather than \code{SharingClient$new()}.
+Create a client with \code{\link[=sharing_client]{sharing_client()}} to discover shares and select tables.
+Configure download concurrency on each \link{SharingTable} and query options
+on its snapshot and change readers.
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-SharingClient-new}{\code{SharingClient$new()}}
-\item \href{#method-SharingClient-endpoint}{\code{SharingClient$endpoint()}}
-\item \href{#method-SharingClient-list_shares}{\code{SharingClient$list_shares()}}
-\item \href{#method-SharingClient-list_schemas}{\code{SharingClient$list_schemas()}}
-\item \href{#method-SharingClient-list_tables}{\code{SharingClient$list_tables()}}
-\item \href{#method-SharingClient-table}{\code{SharingClient$table()}}
-\item \href{#method-SharingClient-print}{\code{SharingClient$print()}}
-}
+  \itemize{
+    \item \href{#method-SharingClient-initialize}{\code{SharingClient$new()}}
+    \item \href{#method-SharingClient-endpoint}{\code{SharingClient$endpoint()}}
+    \item \href{#method-SharingClient-list_shares}{\code{SharingClient$list_shares()}}
+    \item \href{#method-SharingClient-list_schemas}{\code{SharingClient$list_schemas()}}
+    \item \href{#method-SharingClient-list_tables}{\code{SharingClient$list_tables()}}
+    \item \href{#method-SharingClient-table}{\code{SharingClient$table()}}
+    \item \href{#method-SharingClient-print}{\code{SharingClient$print()}}
+  }
 }
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-SharingClient-new"></a>}}
-\if{latex}{\out{\hypertarget{method-SharingClient-new}{}}}
-\subsection{Method \code{new()}}{
-Create a client from a profile.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingClient$new(profile)}\if{html}{\out{</div>}}
+\if{html}{\out{<a id="method-SharingClient-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-SharingClient-initialize}{}}}
+\subsection{\code{SharingClient$new()}}{
+  Create a client from a profile.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingClient$new(profile)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{profile}}{Profile path or parsed list.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{profile}}{Profile path or parsed list.}
-}
-\if{html}{\out{</div>}}
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingClient-endpoint"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingClient-endpoint}{}}}
-\subsection{Method \code{endpoint()}}{
-The configured profile endpoint.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingClient$endpoint()}\if{html}{\out{</div>}}
+\subsection{\code{SharingClient$endpoint()}}{
+  The configured profile endpoint.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingClient$endpoint()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The endpoint URL string.
+  }
 }
 
-\subsection{Returns}{
-The endpoint URL string.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingClient-list_shares"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingClient-list_shares}{}}}
-\subsection{Method \code{list_shares()}}{
-List available shares.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingClient$list_shares()}\if{html}{\out{</div>}}
+\subsection{\code{SharingClient$list_shares()}}{
+  List available shares.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingClient$list_shares()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A printable list of share records.
+  }
 }
 
-\subsection{Returns}{
-A printable list of share records.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingClient-list_schemas"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingClient-list_schemas}{}}}
-\subsection{Method \code{list_schemas()}}{
-List schemas in a share.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingClient$list_schemas(share)}\if{html}{\out{</div>}}
+\subsection{\code{SharingClient$list_schemas()}}{
+  List schemas in a share.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingClient$list_schemas(share)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{share}}{Share name.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A printable list of schema records.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{share}}{Share name.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A printable list of schema records.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingClient-list_tables"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingClient-list_tables}{}}}
-\subsection{Method \code{list_tables()}}{
-List tables in a share, optionally within one schema.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingClient$list_tables(share, schema = NULL)}\if{html}{\out{</div>}}
+\subsection{\code{SharingClient$list_tables()}}{
+  List tables in a share, optionally within one schema.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingClient$list_tables(share, schema = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{share}}{Share name.}
+      \item{\code{schema}}{Optional schema name.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A printable list of table records.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{share}}{Share name.}
-
-\item{\code{schema}}{Optional schema name.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A printable list of table records.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingClient-table"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingClient-table}{}}}
-\subsection{Method \code{table()}}{
-Create a reusable table handle.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingClient$table(name, schema = NULL, share = NULL, concurrency = 4L)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{name}}{Table name, or a \code{"share.schema.name"} string when \code{share}
+\subsection{\code{SharingClient$table()}}{
+  Create a reusable table handle.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingClient$table(name, schema = NULL, share = NULL, concurrency = 4L)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{name}}{Table name, or a \code{"share.schema.name"} string when \code{share}
 and \code{schema} are omitted.}
+      \item{\code{schema}}{Schema name when using explicit components.}
+      \item{\code{share}}{Share name when using explicit components.}
+      \item{\code{concurrency}}{Maximum number of data files downloaded concurrently.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A \link{SharingTable}.
+  }
+}
 
-\item{\code{schema}}{Schema name when using explicit components.}
-
-\item{\code{share}}{Share name when using explicit components.}
-
-\item{\code{concurrency}}{Maximum number of data files downloaded concurrently.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A \link{SharingTable}.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingClient-print"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingClient-print}{}}}
-\subsection{Method \code{print()}}{
-Print the client.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingClient$print(...)}\if{html}{\out{</div>}}
+\subsection{\code{SharingClient$print()}}{
+  Print the client.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingClient$print(...)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{...}}{Ignored.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{...}}{Ignored.}
-}
-\if{html}{\out{</div>}}
-}
-}
 }

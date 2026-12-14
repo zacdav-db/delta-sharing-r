@@ -19,9 +19,33 @@ Constructs a \link{SharingClient} from a Delta Sharing profile. The profile may 
 a path to a \code{.share} file or a parsed profile list. Construction parses and
 validates the profile but performs no network request or token exchange.
 }
+\section{Profile fields}{
+
+Every profile has an \code{endpoint} and a \code{shareCredentialsVersion}. Version 1
+uses \code{bearerToken}. Version 2 also requires \code{type}, which determines the
+remaining fields.
+\itemize{
+\item \code{bearer_token} uses \code{bearerToken} and an optional \code{expirationTime}.
+\item \code{basic} uses \code{username} and \code{password}.
+\item \code{oauth_client_credentials} uses \code{tokenEndpoint}, \code{clientId},
+\code{clientSecret} and an optional \code{scope}.
+\item \code{oauth_jwt_bearer_private_key_jwt} uses a nested \code{auth} object.
+Supply \code{tokenEndpoint}, \code{clientId}, \code{issuer}, \code{audience} and an optional
+\code{scope}. Inside \code{auth}, add a \code{privateKey} object. Set \code{privateKeyFile}
+to the signing key path. You can also specify \code{keyId} and \code{algorithm}.
+}
+
+Keep profiles and signing keys outside your project. The client reads
+the signing key on the first authenticated request.
+}
+
 \examples{
-\dontshow{if (interactive() && file.exists("~/config.share")) (if (getRversion() >= "3.4") withAutoprint else force)(\{ # examplesIf}
-client <- sharing_client("~/config.share")
-client$list_shares()
-\dontshow{\}) # examplesIf}
+# With a provider's profile, use sharing_client("~/config.share").
+# This example creates a handle without contacting a server.
+client <- sharing_client(list(
+  shareCredentialsVersion = 1L,
+  endpoint = "https://sharing.example.org/api",
+  bearerToken = "example"
+))
+client$table("sales.default.orders")
 }

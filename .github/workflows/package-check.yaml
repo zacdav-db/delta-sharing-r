@@ -1,6 +1,8 @@
 name: Package check
 
 on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
   pull_request_review:
     types: [submitted]
   push:
@@ -12,11 +14,10 @@ permissions:
   contents: read
 
 concurrency:
-  # An unrelated review must not cancel an approved run.
+  # A review must not cancel a push or an approval for a different commit.
   group: >-
     package-check-${{ github.event.pull_request.number || github.ref }}-${{
-    (github.event.review.state == 'commented' && github.event.review.id) || github.event.review.state }}-${{
-    github.event.review.commit_id == github.event.pull_request.head.sha }}
+    github.event.review.state || github.event_name }}-${{ github.event.review.commit_id }}
   cancel-in-progress: true
 
 env:
@@ -26,22 +27,27 @@ env:
 
 jobs:
   rust:
+    # Skipped jobs need distinct names so they cannot satisfy required checks.
     if: &run-ci >-
-      github.event_name != 'pull_request_review' ||
-      (github.event.review.commit_id == github.event.pull_request.head.sha &&
-       (github.event.review.state == 'approved' ||
-        (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
-         github.event.review.user.login == github.repository_owner &&
-         github.event.pull_request.user.login == github.repository_owner)))
+      github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+        github.event.pull_request.user.login == github.repository_owner &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event.review.state == 'approved' &&
+        github.event.review.commit_id == github.event.pull_request.head.sha &&
+        (github.event.pull_request.user.login != github.repository_owner ||
+         github.event.pull_request.head.repo.full_name != github.repository))
     name: >-
       ${{ (
-        github.event_name != 'pull_request_review' ||
-        (github.event.review.commit_id == github.event.pull_request.head.sha &&
-         (github.event.review.state == 'approved' ||
-          (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
-           github.event.review.user.login == github.repository_owner &&
-           github.event.pull_request.user.login == github.repository_owner)))
-      ) && 'Rust' || 'Awaiting approval (Rust)' }}
+        github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+          github.event.pull_request.user.login == github.repository_owner &&
+          github.event.pull_request.head.repo.full_name == github.repository) ||
+        (github.event.review.state == 'approved' &&
+          github.event.review.commit_id == github.event.pull_request.head.sha &&
+          (github.event.pull_request.user.login != github.repository_owner ||
+           github.event.pull_request.head.repo.full_name != github.repository))
+      ) && 'Rust' || 'Skipped (Rust)' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
@@ -107,6 +113,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Install Air
+        uses: posit-dev/setup-air@482cb5912394878ab5a63b75db0f9d19cc6df5ba # v1.0.3
+        with:
+          version: "0.4.1"
+
+      - name: Check R formatting
+        run: air format --check .
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
@@ -183,7 +197,7 @@ jobs:
               exit 1
             fi
           done
-          if grep -Eq '/(\.cargo-target|src/(vendor|\.cargo|rust/target))/' <<<"$contents"; then
+          if grep -Eq '^[^/]+/(\.cargo-target|target|src/(vendor|\.cargo|rust/target))/' <<<"$contents"; then
             echo "Source package contains an unpacked Rust build tree." >&2
             exit 1
           fi
@@ -200,7 +214,7 @@ jobs:
           retention-days: 7
 
   r:
-    name: ${{ needs.source.result == 'skipped' && 'Awaiting approval' || matrix.config.label }}
+    name: ${{ needs.source.result == 'skipped' && 'Skipped' || matrix.config.label }}
     needs: source
     runs-on: ${{ matrix.config.os }}
     timeout-minutes: 90
@@ -254,12 +268,22 @@ jobs:
           shared-key: r-package-release
           save-if: ${{ matrix.config.r == 'release' }}
 
-      - name: Install R
+      - name: Set up R
+        id: setup-r
         uses: r-lib/actions/setup-r@d3c5be51b12e724e68f33216ca3c148b66d5f0b6 # v2
         with:
           r-version: ${{ matrix.config.r }}
+          install-r: ${{ matrix.config.os != 'macos-15-intel' }}
           use-public-rspm: ${{ matrix.config.r != 'devel' }}
           cran: ${{ matrix.config.cran }}
+
+      # setup-r's Homebrew dependencies no longer have Intel bottles.
+      # https://github.com/r-lib/actions/issues/1129
+      - name: Install R and check tools on Intel macOS
+        if: matrix.config.os == 'macos-15-intel'
+        env:
+          R_VERSION: ${{ steps.setup-r.outputs.installed-r-version }}
+        run: bash .github/setup-r-macos-intel.sh
 
       - name: Use R-devel Linux binaries for CRAN dependencies
         if: matrix.config.r == 'devel'

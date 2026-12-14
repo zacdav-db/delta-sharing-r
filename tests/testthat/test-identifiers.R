@@ -17,8 +17,14 @@ test_that("explicit components preserve dots in names", {
 })
 
 test_that("rejects malformed compact names", {
+  for (name in c("only.two", "a.b.c.", "a.b.c.d", "a.b.\ntable")) {
+    expect_error(
+      sharing_table_identifier(name),
+      class = "delta_sharing_validation_error"
+    )
+  }
   expect_error(
-    sharing_table_identifier("only.two"),
+    sharing_table_identifier("orders", "default", "bad\nshare"),
     class = "delta_sharing_validation_error"
   )
 })

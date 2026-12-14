@@ -59,16 +59,20 @@ cdfx_active_action <- function(commits, type, version) {
 cdfx_wire_actions <- function(commit, fixture, start_version) {
   purrr::map(commit$actions, function(action) {
     if (commit$version > start_version && !is.null(action$protocol)) {
-      return(list(protocol = list(
-        version = commit$version,
-        deltaProtocol = action$protocol
-      )))
+      return(list(
+        protocol = list(
+          version = commit$version,
+          deltaProtocol = action$protocol
+        )
+      ))
     }
     if (commit$version > start_version && !is.null(action$metaData)) {
-      return(list(metaData = list(
-        version = commit$version,
-        deltaMetadata = action$metaData
-      )))
+      return(list(
+        metaData = list(
+          version = commit$version,
+          deltaMetadata = action$metaData
+        )
+      ))
     }
 
     type <- cdfx_file_action_type(action)
@@ -83,13 +87,15 @@ cdfx_wire_actions <- function(commit, fixture, start_version) {
     )
     local_action <- action[[type]]
     local_action$path <- local_file_url(source)
-    list(file = list(
-      id = fixture_file_id(source),
-      size = as.numeric(fs::file_size(source)),
-      version = commit$version,
-      timestamp = commit$timestamp,
-      deltaSingleAction = rlang::set_names(list(local_action), type)
-    ))
+    list(
+      file = list(
+        id = fixture_file_id(source),
+        size = as.numeric(fs::file_size(source)),
+        version = commit$version,
+        timestamp = commit$timestamp,
+        deltaSingleAction = rlang::set_names(list(local_action), type)
+      )
+    )
   }) |>
     purrr::compact()
 }
@@ -97,22 +103,26 @@ cdfx_wire_actions <- function(commit, fixture, start_version) {
 cdfx_actions <- function(name, start_version, end_version) {
   fixture <- cdfx_commits(name)
   lines <- list(
-    list(protocol = list(
-      version = start_version,
-      deltaProtocol = cdfx_active_action(
-        fixture$commits,
-        "protocol",
-        start_version
+    list(
+      protocol = list(
+        version = start_version,
+        deltaProtocol = cdfx_active_action(
+          fixture$commits,
+          "protocol",
+          start_version
+        )
       )
-    )),
-    list(metaData = list(
-      version = start_version,
-      deltaMetadata = cdfx_active_action(
-        fixture$commits,
-        "metaData",
-        start_version
+    ),
+    list(
+      metaData = list(
+        version = start_version,
+        deltaMetadata = cdfx_active_action(
+          fixture$commits,
+          "metaData",
+          start_version
+        )
       )
-    ))
+    )
   )
   selected_commits <- purrr::keep(
     fixture$commits,
@@ -128,13 +138,16 @@ cdfx_actions <- function(name, start_version, end_version) {
     ) |>
     purrr::list_flatten()
 
-  c(lines, wire_actions, list(list(endStreamAction = list())))
+  c(lines, wire_actions, list(list(endStreamAction = as_json_map(NULL))))
 }
 
 cdfx_table <- function(name, actions) {
-  httr2::local_mocked_responses(function(req) {
-    httr2::response(200, body = charToRaw(ndjson_body(actions)))
-  }, env = parent.frame())
+  httr2::local_mocked_responses(
+    function(req) {
+      httr2::response(200, body = charToRaw(ndjson_body(actions)))
+    },
+    env = parent.frame()
+  )
   shared_table <- test_client()$table(
     paste("fixtures", "default", name, sep = ".")
   )

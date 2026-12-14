@@ -1,7 +1,32 @@
 # delta.sharing (development version)
 
+- Keep distinct file IDs separate on case-insensitive filesystems and handle
+  long IDs without using them as R variable names.
+- Reject malformed file actions, blank response pages and mismatched snapshot
+  versions before downloading files. Check metadata streams for server errors.
+- Preserve commit timestamps to the millisecond. Report missing or conflicting
+  commit times and accept `integer64` change versions from earlier reads.
+- Keep full numeric precision in predicate hints and local log actions.
+  Use the version endpoint when a server rejects HEAD requests.
 - Removed `demo_profile()` because the public example share is unavailable.
   Use `sharing_client()` with a profile supplied by your data provider.
+- Encode share, schema and table names as individual URL segments, including
+  on subsequent pages. Stop on repeated page tokens and server errors reported
+  at the end of a stream.
+- Preserve fractional seconds in `POSIXct` query bounds. Keep change feed
+  metadata and files together at large commit versions and check the returned
+  range before downloading files.
+- Use the downloaded file size when a server omits it. Check sizes across
+  duplicate file IDs, reject non-file cache entries and retain existing files
+  if a replacement fails.
+- Speed up reads with many files by reusing the cache directory URL and
+  verified sizes, publishing downloads in batches and encoding matching
+  Delta log actions together.
+- Release native streams when Arrow reader import fails. Check BIGINT values
+  across batches in one operation, including values in structs, lists and maps.
+- Write compact change feed logs that skip gaps between provider versions.
+  Release each private Delta log when its stream ends, fails or is released.
+  The downloaded data files remain available for reuse in the session.
 
 # delta.sharing 0.2.1
 

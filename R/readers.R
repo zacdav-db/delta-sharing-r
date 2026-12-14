@@ -13,7 +13,7 @@ validate_read_columns <- function(columns, operation) {
     !is.character(columns) ||
       length(columns) == 0L ||
       anyNA(columns) ||
-      any(!nzchar(columns))
+      !all(nzchar(columns))
   ) {
     abort(
       "{.arg columns} must be NULL or a character vector of non-empty names.",
@@ -31,13 +31,14 @@ validate_read_columns <- function(columns, operation) {
   invisible(NULL)
 }
 
-#' Shared Delta Sharing reader
+#' Read results as R or Arrow objects
 #'
-#' Internal base class for snapshot and change readers. Public readers inherit
-#' its Arrow and data-frame materializers.
-#'
-#' @keywords internal
-SharingReader <- R6::R6Class(
+#' @description
+#' [SharingSnapshot] and [SharingChanges] both provide these methods. Each
+#' call starts a fresh read. Use `to_tibble()` or `to_data_frame()` for R
+#' analysis, `to_arrow()` for an in-memory Arrow table, or `to_arrow_reader()`
+#' to consume batches after the files have been downloaded.
+SharingReader <- R6Class(
   "SharingReader",
   cloneable = FALSE,
   public = list(
@@ -60,12 +61,13 @@ SharingReader <- R6::R6Class(
       )
     },
 
-    #' @description Materialize as a tibble using Arrow's R type conversion.
-    #'   BIGINT columns become `bit64::integer64`, including small values,
-    #'   empty results, and nested columns. A valid BIGINT value of
-    #'   -9223372036854775808 raises a conversion error because bit64 reserves
-    #'   that value for `NA`; use `to_arrow()` or `to_arrow_reader()` to
-    #'   retain it. Decimal columns use Arrow's default double conversion.
+    #' @description Return a tibble. BIGINT columns use `bit64::integer64`
+    #'   even for small values, empty results and nested columns. Decimal
+    #'   columns become doubles.
+    #'
+    #'   The `bit64` package reserves `-9223372036854775808` for `NA`. If this
+    #'   value occurs in the data, conversion fails. Use `to_arrow()` or
+    #'   `to_arrow_reader()` to keep the value.
     #' @param batch_size Rows per batch.
     #' @return A `tibble::tbl_df`.
     to_tibble = function(batch_size = 65536L) {
@@ -150,28 +152,32 @@ SharingReader <- R6::R6Class(
       sharing_stream_to_arrow(self$to_arrow_stream(batch_size = batch_size))
     },
     open_stream = function(batch_size) {
-      stop("`open_stream()` must be implemented by a SharingReader subclass.")
+      stop(
+        "`open_stream()` must be implemented by a SharingReader subclass.",
+        call. = FALSE
+      )
     }
   )
 )
 
 #' Delta Sharing snapshot reader
 #'
-#' An immutable snapshot read specification with Arrow materializers. Created by
-#' `SharingTable$snapshot()`. Materialize with `to_arrow_stream()` (lazy),
-#' `to_arrow_reader()` (lazy), `to_arrow()`, `to_tibble()`, or
-#' `to_data_frame()`.
+#' @description
+#' Use `table$snapshot()` to configure a snapshot read. Set `version` or
+#' `timestamp` to read a specific snapshot. Otherwise each read queries the
+#' latest version. See [SharingReader] for the available result formats.
 #'
 #' @export
-SharingSnapshot <- R6::R6Class(
+SharingSnapshot <- R6Class(
   "SharingSnapshot",
   inherit = SharingReader,
   cloneable = FALSE,
   public = list(
     #' @description Create a snapshot reader. Prefer `SharingTable$snapshot()`.
     #' @param profile,auth,identifier Internal client state.
-    #' @param version,timestamp,columns,limit,predicate,response_format Query
-    #'   options; see [SharingTable]'s `snapshot()` method.
+    #' @param version,timestamp A version or timestamp for time travel.
+    #' @param columns,limit,predicate,response_format Read options described
+    #'   in [SharingTable]'s `snapshot()` method.
     #' @param cache_path,concurrency Internal table execution settings.
     initialize = function(
       profile,
@@ -186,10 +192,7 @@ SharingSnapshot <- R6::R6Class(
       cache_path,
       concurrency
     ) {
-      if (
-        !is.null(limit) &&
-          (!rlang::is_scalar_integerish(limit, finite = TRUE) || limit < 0)
-      ) {
+      if (!is.null(limit) && !is_nonnegative_whole(limit)) {
         abort(
           "{.arg limit} must be a non-negative whole number.",
           type = "validation",
@@ -210,7 +213,7 @@ SharingSnapshot <- R6::R6Class(
       private$cache_path <- cache_path
       private$concurrency <- concurrency
       private$spec <- list(
-        version = version,
+        version = normalize_read_version(version),
         timestamp = timestamp,
         columns = columns,
         limit = limit,
@@ -248,19 +251,26 @@ SharingSnapshot <- R6::R6Class(
 
 #' Delta Sharing change data feed reader
 #'
-#' An immutable change data feed specification with Arrow materializers. Created
-#' by `SharingTable$changes()`. The sharing server validates the supplied bounds.
+#' @description
+#' Use `table$changes()` to read an inclusive range of changes. The server
+#' validates the supplied bounds. See [SharingReader] for result formats.
+#'
+#' To read `_commit_timestamp`, the server must supply a timestamp for each
+#' commit with files. If these times are missing, use `columns` to select
+#' other fields.
 #'
 #' @export
-SharingChanges <- R6::R6Class(
+SharingChanges <- R6Class(
   "SharingChanges",
   inherit = SharingReader,
   cloneable = FALSE,
   public = list(
     #' @description Create a changes reader. Prefer `SharingTable$changes()`.
     #' @param profile,auth,identifier Internal client state.
-    #' @param starting_version,ending_version,starting_timestamp,ending_timestamp,columns
-    #'   Query options; see [SharingTable]'s `changes()` method.
+    #' @param starting_version,ending_version Inclusive version bounds.
+    #' @param starting_timestamp,ending_timestamp Inclusive timestamp bounds.
+    #' @param columns Column names to return. See [SharingTable]'s `changes()`
+    #'   method for details.
     #' @param cache_path,concurrency Internal table execution settings.
     initialize = function(
       profile,
@@ -281,8 +291,8 @@ SharingChanges <- R6::R6Class(
       private$cache_path <- cache_path
       private$concurrency <- concurrency
       private$spec <- list(
-        starting_version = starting_version,
-        ending_version = ending_version,
+        starting_version = normalize_read_version(starting_version),
+        ending_version = normalize_read_version(ending_version),
         starting_timestamp = starting_timestamp,
         ending_timestamp = ending_timestamp,
         columns = columns

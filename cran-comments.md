@@ -1,4 +1,4 @@
-## R CMD check results
+## R CMD check results for the 0.2.1 resubmission
 
 Local macOS arm64, R 4.5.1, `R CMD check --as-cran --no-manual`:
 

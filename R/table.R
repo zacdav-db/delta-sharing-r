@@ -1,14 +1,13 @@
 #' Delta Sharing table handle
 #'
-#' A cheap, reusable reference to a shared table. Metadata methods query the
-#' control plane without scanning rows. `snapshot()` and `changes()` create
-#' reader objects that carry query options and expose materializers. Downloaded
-#' files are cached for the R session and shared by handles for the same table.
-#'
-#' Created via `SharingClient$table()`, not directly.
+#' @description
+#' Use `client$table()` to create a reusable table handle. Inspect metadata
+#' without scanning rows, or call `snapshot()` or `changes()` to configure a
+#' read. Handles for the same table and endpoint share downloaded files for
+#' the R session.
 #'
 #' @section Predicate hints:
-#' Snapshot predicates are ordinary nested R lists. For example:
+#' A snapshot predicate is a nested R list.
 #'
 #' ```r
 #' active_orders <- list(
@@ -21,11 +20,11 @@
 #' orders$snapshot(predicate = active_orders)
 #' ```
 #'
-#' The sharing server treats the predicate as a best-effort hint, not an exact
-#' row filter.
+#' The server can use the hint to skip files. Apply an exact row filter to
+#' the result when needed.
 #'
 #' @export
-SharingTable <- R6::R6Class(
+SharingTable <- R6Class(
   classname = "SharingTable",
   cloneable = FALSE,
   public = list(
@@ -112,7 +111,8 @@ SharingTable <- R6::R6Class(
     },
 
     #' @description Configure a change data feed read.
-    #' @param starting_version,ending_version Optional version bounds.
+    #' @param starting_version,ending_version Inclusive version bounds. You can
+    #'   reuse an `integer64` value from the `_commit_version` column.
     #' @param starting_timestamp,ending_timestamp Optional timestamp strings or
     #'   `POSIXct` bounds.
     #' @param columns Optional character vector of projected columns.

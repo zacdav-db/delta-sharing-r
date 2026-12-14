@@ -37,8 +37,10 @@ Every snapshot or change read follows the same broad path:
    session cache.
 3. R writes a new local Delta log that points to the cached files.
 4. Delta Kernel plans the scan. For a full, unpartitioned Parquet-format
-   snapshot with multiple files and matching primitive fields in every file, `to_arrow()` can
-   scan the cached files together with Arrow. Other reads use Delta Kernel.
+   snapshot with multiple files and matching primitive fields in every file,
+   `to_arrow()` can scan the cached files together with Arrow. When there are
+   many small files, the reader skips the extra pass over Parquet footers and
+   lets Delta Kernel scan them directly.
 5. An eager materializer, when used, collects those batches into its result.
 
 The stages have different reuse behavior:
@@ -80,12 +82,18 @@ The cache contains local copies of selected Parquet and deletion-vector files.
 Files are identified using immutable IDs supplied by the sharing server, so
 they can be reused even after a signed download URL changes. When the server
 provides a file size, the package checks it before reusing the cached file.
+An ID may be hashed for use as a filename so that distinct IDs remain
+separate on filesystems that ignore case or normalize Unicode.
 
 Downloads are completed in temporary files before becoming available to the
 cache, so interrupted transfers are not reused. Cache directories and files
 are created with user-only permissions.
 
 ## Cache lifetime
+
+A read creates a private Delta log that points to the cached files. When the
+stream reaches the end, fails or is released, the reader removes its log.
+Other open readers keep their own logs and can continue using the same files.
 
 The cache lasts for the R session, not for the lifetime of a table handle. It
 lives under `tempdir()`, R's per-session temporary directory. It is normally

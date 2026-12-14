@@ -4,44 +4,37 @@
 \alias{SharingSnapshot}
 \title{Delta Sharing snapshot reader}
 \description{
-Delta Sharing snapshot reader
-
-Delta Sharing snapshot reader
-}
-\details{
-An immutable snapshot read specification with Arrow materializers. Created by
-\code{SharingTable$snapshot()}. Materialize with \code{to_arrow_stream()} (lazy),
-\code{to_arrow_reader()} (lazy), \code{to_arrow()}, \code{to_tibble()}, or
-\code{to_data_frame()}.
+Use \code{table$snapshot()} to configure a snapshot read. Set \code{version} or
+\code{timestamp} to read a specific snapshot. Otherwise each read queries the
+latest version. See \link{SharingReader} for the available result formats.
 }
 \section{Super class}{
-\code{\link[delta.sharing:SharingReader]{delta.sharing::SharingReader}} -> \code{SharingSnapshot}
+\code{\link[delta.sharing:SharingReader]{SharingReader}} -> \code{SharingSnapshot}
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-SharingSnapshot-new}{\code{SharingSnapshot$new()}}
+  \itemize{
+    \item \href{#method-SharingSnapshot-initialize}{\code{SharingSnapshot$new()}}
+  }
 }
-}
-\if{html}{\out{
-<details><summary>Inherited methods</summary>
+\if{html}{\out{<details><summary>Inherited methods</summary>
 <ul>
-<li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="print"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-print'><code>delta.sharing::SharingReader$print()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_arrow"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_arrow'><code>delta.sharing::SharingReader$to_arrow()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_arrow_reader"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_arrow_reader'><code>delta.sharing::SharingReader$to_arrow_reader()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_arrow_stream"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_arrow_stream'><code>delta.sharing::SharingReader$to_arrow_stream()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_data_frame"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_data_frame'><code>delta.sharing::SharingReader$to_data_frame()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_tibble"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_tibble'><code>delta.sharing::SharingReader$to_tibble()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="print"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-print'><code>SharingReader$print()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_arrow"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_arrow'><code>SharingReader$to_arrow()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_arrow_reader"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_arrow_reader'><code>SharingReader$to_arrow_reader()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_arrow_stream"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_arrow_stream'><code>SharingReader$to_arrow_stream()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_data_frame"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_data_frame'><code>SharingReader$to_data_frame()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_tibble"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_tibble'><code>SharingReader$to_tibble()</code></a></span></li>
 </ul>
-</details>
-}}
+</details>}}
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-SharingSnapshot-new"></a>}}
-\if{latex}{\out{\hypertarget{method-SharingSnapshot-new}{}}}
-\subsection{Method \code{new()}}{
-Create a snapshot reader. Prefer \code{SharingTable$snapshot()}.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingSnapshot$new(
+\if{html}{\out{<a id="method-SharingSnapshot-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-SharingSnapshot-initialize}{}}}
+\subsection{\code{SharingSnapshot$new()}}{
+  Create a snapshot reader. Prefer \code{SharingTable$snapshot()}.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingSnapshot$new(
   profile,
   auth,
   identifier,
@@ -53,20 +46,20 @@ Create a snapshot reader. Prefer \code{SharingTable$snapshot()}.
   response_format = "auto",
   cache_path,
   concurrency
-)}\if{html}{\out{</div>}}
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{profile, auth, identifier}}{Internal client state.}
+      \item{\code{version, timestamp}}{A version or timestamp for time travel.}
+      \item{\code{columns, limit, predicate, response_format}}{Read options described
+in \link{SharingTable}'s \code{snapshot()} method.}
+      \item{\code{cache_path, concurrency}}{Internal table execution settings.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{profile, auth, identifier}}{Internal client state.}
-
-\item{\code{version, timestamp, columns, limit, predicate, response_format}}{Query
-options; see \link{SharingTable}'s \code{snapshot()} method.}
-
-\item{\code{cache_path, concurrency}}{Internal table execution settings.}
-}
-\if{html}{\out{</div>}}
-}
-}
 }

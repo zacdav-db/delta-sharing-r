@@ -56,23 +56,10 @@ class VendorError(RuntimeError):
     """A release archive could not be generated or verified."""
 
 
-def sha256(path: Path) -> str:
-    """Return the SHA-256 digest of a file."""
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def sha256_file(path: Path) -> str:
     """Return the SHA-256 digest of a file."""
-    return sha256(path)
-
-
-def archive_paths(vendor_root: Path) -> list[Path]:
-    """Return the vendor tree in a stable archive order."""
-    return [vendor_root, *sorted(vendor_root.rglob("*"))]
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def normalized_mode(path: Path) -> int:
@@ -92,7 +79,7 @@ def write_archive(vendor_root: Path, destination: Path) -> None:
                 mode="w",
                 format=tarfile.PAX_FORMAT,
             ) as archive:
-                for path in archive_paths(vendor_root):
+                for path in [vendor_root, *sorted(vendor_root.rglob("*"))]:
                     if path.is_symlink():
                         raise VendorError(f"vendor tree contains a link: {path.name}")
                     name = path.relative_to(vendor_root.parent).as_posix()
@@ -103,16 +90,11 @@ def write_archive(vendor_root: Path, destination: Path) -> None:
                     info.gname = ""
                     info.mtime = 0
                     info.mode = normalized_mode(path)
-                    if path.is_file() and not path.is_symlink():
+                    if path.is_file():
                         with path.open("rb") as source:
                             archive.addfile(info, source)
                     else:
                         archive.addfile(info)
-
-
-def write_deterministic_archive(vendor_root: Path, destination: Path) -> None:
-    """Write an archive with stable ordering and metadata."""
-    write_archive(vendor_root, destination)
 
 
 def normalize_vendor_config(config_text: str) -> str:
@@ -157,11 +139,12 @@ def legal_source_files(
     explicit_license_file: str | None,
 ) -> list[Path]:
     """Select the same legal/attribution files for filtering and inventory."""
+    root = package_root.resolve()
     explicit: Path | None = None
     if explicit_license_file is not None:
         candidate = (package_root / explicit_license_file).resolve()
         try:
-            candidate.relative_to(package_root.resolve())
+            candidate.relative_to(root)
         except ValueError as error:
             raise VendorError(
                 f"license-file leaves package root: {explicit_license_file}"
@@ -176,8 +159,9 @@ def legal_source_files(
     for candidate in package_root.rglob("*"):
         if not candidate.is_file():
             continue
+        resolved = candidate.resolve()
         try:
-            candidate.resolve().relative_to(package_root.resolve())
+            resolved.relative_to(root)
         except ValueError as error:
             raise VendorError(
                 f"legal-file link leaves package root: "
@@ -190,7 +174,7 @@ def legal_source_files(
         if (
             LEGAL_BASENAME.fullmatch(candidate.name)
             or in_license_directory
-            or (explicit is not None and candidate.resolve() == explicit)
+            or resolved == explicit
         ):
             files.append(candidate)
     return sorted(
@@ -295,11 +279,11 @@ def filter_package(package_root: Path, selected: bool) -> None:
 def verify_vendored_checksums(vendor_root: Path, lock_path: Path) -> int:
     """Match every vendored crate and file to Cargo.lock checksum metadata."""
     expected = locked_registry_packages(lock_path)
-    actual = {
-        path.name
-        for path in vendor_root.iterdir()
-        if path.is_dir() and not path.is_symlink()
-    }
+    actual = set()
+    for path in vendor_root.iterdir():
+        if path.is_symlink() or not path.is_dir():
+            raise VendorError(f"unexpected vendor root entry: {path.name}")
+        actual.add(path.name)
     if actual != set(expected):
         missing = sorted(set(expected) - actual)
         extra = sorted(actual - set(expected))
@@ -315,7 +299,7 @@ def verify_vendored_checksums(vendor_root: Path, lock_path: Path) -> int:
             checksum = json.loads(checksum_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
             raise VendorError(f"invalid checksum metadata for {directory}") from error
-        if checksum.get("package") != package_checksum:
+        if not isinstance(checksum, dict) or checksum.get("package") != package_checksum:
             raise VendorError(f"package checksum differs from Cargo.lock: {directory}")
 
         files = checksum.get("files")
@@ -324,7 +308,7 @@ def verify_vendored_checksums(vendor_root: Path, lock_path: Path) -> int:
         actual_files = {
             path.relative_to(package_root).as_posix()
             for path in package_root.rglob("*")
-            if path.is_file() and path.name != ".cargo-checksum.json"
+            if path.is_file() and path != checksum_path
         }
         if actual_files != set(files):
             raise VendorError(f"vendored file list differs for {directory}")
@@ -338,13 +322,11 @@ def extract_archive(archive_path: Path, destination: Path) -> Path:
     """Validate archive paths before extracting the vendor tree."""
     with tarfile.open(archive_path, "r:xz") as archive:
         members = archive.getmembers()
-        if not members or members[0].name != "vendor":
+        if not members or members[0].name != "vendor" or not members[0].isdir():
             raise VendorError("vendor archive has no vendor root")
         for member in members:
             path = PurePosixPath(member.name)
-            if path.is_absolute() or path.parts[0] != "vendor":
-                raise VendorError(f"unsafe vendor archive path: {member.name}")
-            if any(part in ("", ".", "..") for part in path.parts):
+            if not path.parts or path.parts[0] != "vendor" or ".." in path.parts:
                 raise VendorError(f"unsafe vendor archive path: {member.name}")
             if not (member.isdir() or member.isfile()):
                 raise VendorError(f"unsupported vendor archive entry: {member.name}")
@@ -352,65 +334,69 @@ def extract_archive(archive_path: Path, destination: Path) -> Path:
     return destination / "vendor"
 
 
-def extract_verified_archive(archive_path: Path, destination: Path) -> Path:
-    """Extract an archive after validating its paths and entry types."""
-    return extract_archive(archive_path, destination)
-
-
-def copied_rust_tree(destination: Path) -> Path:
-    """Copy only the native crate inputs required for offline resolution."""
-    copied = destination / "src" / "rust"
+def prepare_offline_source(
+    source_root: Path, archive_path: Path, config_path: Path
+) -> tuple[Path, Path, int]:
+    """Prepare the same verified sources for Cargo checks and license inventory."""
+    config = normalize_vendor_config(config_path.read_text(encoding="utf-8"))
+    rust_root = source_root / "rust"
     shutil.copytree(
         RUST_ROOT,
-        copied,
+        rust_root,
         ignore=shutil.ignore_patterns(
             "target",
             "vendor.tar.xz",
             "vendor-config.toml",
         ),
     )
-    return copied
+    vendor_root = extract_archive(archive_path, source_root)
+    package_count = verify_vendored_checksums(vendor_root, rust_root / "Cargo.lock")
+    cargo_config = source_root / ".cargo" / "config.toml"
+    cargo_config.parent.mkdir()
+    cargo_config.write_text(config, encoding="utf-8", newline="\n")
+    return rust_root, vendor_root, package_count
+
+
+def frozen_metadata(rust_root: Path, target: str | None = None) -> str:
+    """Run Cargo against an isolated copy of the verified offline source."""
+    source_root = rust_root.parent
+    cargo_home = source_root.parent / "cargo-home"
+    cargo_home.mkdir(exist_ok=True)
+    command = [
+        "cargo", "metadata", "--manifest-path", str(rust_root / "Cargo.toml"),
+        "--format-version", "1", "--frozen", "--all-features",
+    ]
+    if target is not None:
+        command.extend(["--filter-platform", target])
+    result = subprocess.run(
+        command,
+        cwd=source_root,
+        env={
+            **os.environ,
+            "CARGO_HOME": str(cargo_home),
+            "CARGO_NET_OFFLINE": "true",
+            "CARGO_TARGET_DIR": str(source_root.parent / "target"),
+        },
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode:
+        platform = f" for {target}" if target is not None else ""
+        raise VendorError(
+            f"Cargo could not resolve the vendor archive offline{platform}: "
+            f"{result.stderr.strip()}"
+        )
+    return result.stdout
 
 
 def verify_archive(archive_path: Path, config_path: Path) -> int:
     """Resolve the copied crate using only the archived dependencies."""
-    config = normalize_vendor_config(config_path.read_text(encoding="utf-8"))
-
     with tempfile.TemporaryDirectory(prefix="delta-sharing-r-vendor-check-") as temporary:
-        root = Path(temporary)
-        rust_root = copied_rust_tree(root / "source")
-        source_root = rust_root.parent
-        vendor_root = extract_verified_archive(archive_path, source_root)
-        package_count = verify_vendored_checksums(vendor_root, rust_root / "Cargo.lock")
-        cargo_config = source_root / ".cargo" / "config.toml"
-        cargo_config.parent.mkdir()
-        cargo_config.write_text(config, encoding="utf-8")
-
-        cargo_home = root / "cargo-home"
-        cargo_home.mkdir()
-        environment = os.environ.copy()
-        environment.update(
-            {
-                "CARGO_HOME": str(cargo_home),
-                "CARGO_NET_OFFLINE": "true",
-                "CARGO_TARGET_DIR": str(root / "target"),
-            }
+        rust_root, _, package_count = prepare_offline_source(
+            Path(temporary) / "source", archive_path, config_path
         )
         for target in RELEASE_TARGETS:
-            result = subprocess.run(
-                [
-                    "cargo", "metadata", "--manifest-path", str(rust_root / "Cargo.toml"),
-                    "--format-version", "1", "--frozen", "--all-features",
-                    "--filter-platform", target,
-                ],
-                cwd=source_root,
-                env=environment,
-                check=False,
-                stdout=subprocess.DEVNULL,
-            )
-            if result.returncode:
-                raise VendorError(f"Cargo could not resolve the vendor archive offline for {target}")
-
+            frozen_metadata(rust_root, target)
         return package_count
 
 
@@ -470,7 +456,7 @@ def describe(package_count: int) -> None:
     """Print stable release evidence for CI logs."""
     print(f"vendor_packages={package_count}")
     print(f"archive_bytes={ARCHIVE_PATH.stat().st_size}")
-    print(f"archive_sha256={sha256(ARCHIVE_PATH)}")
+    print(f"archive_sha256={sha256_file(ARCHIVE_PATH)}")
 
 
 def main() -> int:

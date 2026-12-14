@@ -11,18 +11,23 @@ feature_snapshot_actions <- function(fixture) {
     add <- action$add
     source <- fs::path(root, add$path)
     add$path <- local_file_url(source)
-    list(file = list(
-      id = fixture_file_id(source),
-      size = as.numeric(fs::file_size(source)),
-      deltaSingleAction = list(add = add)
-    ))
+    list(
+      file = list(
+        id = fixture_file_id(source),
+        size = as.numeric(fs::file_size(source)),
+        deltaSingleAction = list(add = add)
+      )
+    )
   })
 }
 
 feature_snapshot_table <- function(fixture, actions) {
-  httr2::local_mocked_responses(function(req) {
-    httr2::response(200, body = charToRaw(ndjson_body(actions)))
-  }, env = parent.frame())
+  httr2::local_mocked_responses(
+    function(req) {
+      httr2::response(200, body = charToRaw(ndjson_body(actions)))
+    },
+    env = parent.frame()
+  )
   shared_table <- test_client()$table(
     paste("fixtures", "default", fixture, sep = ".")
   )

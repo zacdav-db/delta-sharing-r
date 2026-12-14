@@ -1,7 +1,7 @@
 # Remove credentials, query parameters, and fragments from a printed endpoint.
 redact_endpoint <- function(endpoint) {
-  endpoint <- sub("^([^:/?#]+://)[^/@]*@", "\\1", endpoint)
-  sub("[?#].*$", "", endpoint)
+  endpoint <- sub("[?#].*$", "", endpoint)
+  sub("^([^:/?#]+://)[^/]*@", "\\1", endpoint)
 }
 
 #' Create a Delta Sharing client
@@ -14,9 +14,31 @@ redact_endpoint <- function(endpoint) {
 #'   1 (bearer) and 2 (bearer, basic, OAuth client-credentials, and private-key
 #'   JWT) are supported.
 #' @return A [SharingClient].
-#' @examplesIf interactive() && file.exists("~/config.share")
-#' client <- sharing_client("~/config.share")
-#' client$list_shares()
+#' @section Profile fields:
+#' Every profile has an `endpoint` and a `shareCredentialsVersion`. Version 1
+#' uses `bearerToken`. Version 2 also requires `type`, which determines the
+#' remaining fields.
+#'
+#' * `bearer_token` uses `bearerToken` and an optional `expirationTime`.
+#' * `basic` uses `username` and `password`.
+#' * `oauth_client_credentials` uses `tokenEndpoint`, `clientId`,
+#'   `clientSecret` and an optional `scope`.
+#' * `oauth_jwt_bearer_private_key_jwt` uses a nested `auth` object.
+#'   Supply `tokenEndpoint`, `clientId`, `issuer`, `audience` and an optional
+#'   `scope`. Inside `auth`, add a `privateKey` object. Set `privateKeyFile`
+#'   to the signing key path. You can also specify `keyId` and `algorithm`.
+#'
+#' Keep profiles and signing keys outside your project. The client reads
+#' the signing key on the first authenticated request.
+#' @examples
+#' # With a provider's profile, use sharing_client("~/config.share").
+#' # This example creates a handle without contacting a server.
+#' client <- sharing_client(list(
+#'   shareCredentialsVersion = 1L,
+#'   endpoint = "https://sharing.example.org/api",
+#'   bearerToken = "example"
+#' ))
+#' client$table("sales.default.orders")
 #' @export
 sharing_client <- function(profile) {
   SharingClient$new(profile)
@@ -24,15 +46,13 @@ sharing_client <- function(profile) {
 
 #' Delta Sharing client
 #'
-#' A reusable client that owns a parsed profile and its authentication context.
-#' Discovery and table handles are created from the client. Download
-#' concurrency is configured on each table handle; query options live on its
-#' snapshot and changes readers.
-#'
-#' Most users call [sharing_client()] rather than `SharingClient$new()`.
+#' @description
+#' Create a client with [sharing_client()] to discover shares and select tables.
+#' Configure download concurrency on each [SharingTable] and query options
+#' on its snapshot and change readers.
 #'
 #' @export
-SharingClient <- R6::R6Class(
+SharingClient <- R6Class(
   classname = "SharingClient",
   cloneable = FALSE,
   public = list(

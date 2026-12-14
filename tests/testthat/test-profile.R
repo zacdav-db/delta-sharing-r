@@ -166,19 +166,39 @@ test_that("profile files use fs paths and preserve structural values", {
   expect_equal(profile$credentials$username, "user")
 })
 
+test_that("a symlinked profile is read to the end of the target file", {
+  root <- withr::local_tempdir()
+  target <- fs::path(root, "profile.share")
+  link <- fs::path(root, "current.share")
+  token <- strrep("x", 512L)
+  jsonlite::write_json(
+    list(
+      shareCredentialsVersion = 1L,
+      endpoint = "https://x.test/api",
+      bearerToken = token
+    ),
+    target,
+    auto_unbox = TRUE
+  )
+  skip_if_not(suppressWarnings(file.symlink(target, link)))
+  expect_identical(sharing_profile_parse(link)$credentials$bearer_token, token)
+})
+
 test_that("profile sources must be readable JSON objects", {
   missing <- fs::file_temp(ext = ".share")
   invalid <- fs::file_temp(ext = ".share")
   withr::defer(fs::file_delete(invalid))
-  writeLines("{not-json", invalid, useBytes = TRUE)
+  writeLines('{"bearerToken":"private-token",}', invalid, useBytes = TRUE)
 
   expect_error(
     sharing_profile_parse(missing),
     class = "delta_sharing_validation_error"
   )
-  expect_error(
-    sharing_profile_parse(invalid)
+  error <- expect_error(
+    sharing_profile_parse(invalid),
+    class = "delta_sharing_validation_error"
   )
+  expect_false(grepl("private-token", conditionMessage(error), fixed = TRUE))
   expect_error(
     sharing_profile_parse(42),
     class = "delta_sharing_validation_error"

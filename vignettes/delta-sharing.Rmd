@@ -119,7 +119,13 @@ changes_tbl <- orders$changes(
 
 `_change_type` distinguishes inserts, deletes, and the before and after rows of
 updates. The commit columns identify when each change was recorded. Change
-reads expose the same materializers as snapshots.
+reads expose the same materializers as snapshots. You can reuse a value from
+`_commit_version` directly as a version bound. The bounds are inclusive, so
+starting at the previous ending version reads that commit again.
+
+If the server omits commit times, select the columns you need without
+`_commit_timestamp`. The reader reports missing timestamps when that column
+is requested, including when reading all columns.
 
 ## Downloads and caching
 

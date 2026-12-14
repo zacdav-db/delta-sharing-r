@@ -129,6 +129,13 @@ test_that("private-key OAuth uses a signed JWT bearer grant", {
   expect_equal(flow$signature_params$size, 256L)
   expect_equal(flow$signature_params$header$kid, "key-id")
 
+  profile$credentials$key_id <- NULL
+  no_id <- sharing_auth_context(profile)$authenticate(
+    httr2::request(profile$endpoint)
+  )
+  params <- no_id$policies$auth_sign$params$flow_params$signature_params
+  expect_identical(params$header, list())
+
   state <- new.env(parent = emptyenv())
   httr2::local_mocked_responses(function(req) {
     state$token_request <- req

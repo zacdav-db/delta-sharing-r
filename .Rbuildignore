@@ -1,6 +1,8 @@
 ^.*\.Rproj$
+\.share$
 ^\.Rproj\.user$
 ^\.cargo-target$
+^target$
 ^\.covrignore$
 ^\.claude$
 ^\.isaac$
@@ -12,7 +14,6 @@
 ^codecov\.yml$
 ^cran-comments\.md$
 ^coverage$
-^bench$
 ^design$
 ^tools$
 ^delta\.sharing_[0-9.]+\.tar\.gz$

@@ -2,12 +2,14 @@
 .Rhistory
 .RData
 .Ruserdata
+*.share
 .DS_Store
 __pycache__/
 /*.tar.gz
 /*.Rcheck
 /check
 /coverage
+/docs/
 /artifacts
 /.cargo-target
 /target

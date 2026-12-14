@@ -1,6 +1,8 @@
 name: pkgdown check
 
 on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
   pull_request_review:
     types: [submitted]
 
@@ -8,11 +10,10 @@ permissions:
   contents: read
 
 concurrency:
-  # An unrelated review must not cancel an approved run.
+  # A review must not cancel a push or an approval for a different commit.
   group: >-
     pkgdown-check-${{ github.event.pull_request.number || github.ref }}-${{
-    (github.event.review.state == 'commented' && github.event.review.id) || github.event.review.state }}-${{
-    github.event.review.commit_id == github.event.pull_request.head.sha }}
+    github.event.review.state || github.event_name }}-${{ github.event.review.commit_id }}
   cancel-in-progress: true
 
 env:
@@ -21,20 +22,25 @@ env:
 
 jobs:
   build:
+    # Skipped jobs need distinct names so they cannot satisfy required checks.
     if: >-
-      (github.event.review.commit_id == github.event.pull_request.head.sha &&
-       (github.event.review.state == 'approved' ||
-        (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
-         github.event.review.user.login == github.repository_owner &&
-         github.event.pull_request.user.login == github.repository_owner)))
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+        github.event.pull_request.user.login == github.repository_owner &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event.review.state == 'approved' &&
+        github.event.review.commit_id == github.event.pull_request.head.sha &&
+        (github.event.pull_request.user.login != github.repository_owner ||
+         github.event.pull_request.head.repo.full_name != github.repository))
     name: >-
       ${{ (
-        (github.event.review.commit_id == github.event.pull_request.head.sha &&
-         (github.event.review.state == 'approved' ||
-          (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
-           github.event.review.user.login == github.repository_owner &&
-           github.event.pull_request.user.login == github.repository_owner)))
-      ) && 'Build site' || 'Awaiting approval (Build site)' }}
+        (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+          github.event.pull_request.user.login == github.repository_owner &&
+          github.event.pull_request.head.repo.full_name == github.repository) ||
+        (github.event.review.state == 'approved' &&
+          github.event.review.commit_id == github.event.pull_request.head.sha &&
+          (github.event.pull_request.user.login != github.repository_owner ||
+           github.event.pull_request.head.repo.full_name != github.repository))
+      ) && 'Build site' || 'Skipped (Build site)' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
@@ -59,11 +65,5 @@ jobs:
           needs: website
           cache-version: 1
 
-      - name: Build site
-        run: >-
-          pkgdown::build_site_github_pages(
-            new_process = FALSE,
-            install = FALSE,
-            examples = FALSE
-          )
-        shell: Rscript {0}
+      - name: Build site and check reader links
+        run: Rscript tools/build-site.R

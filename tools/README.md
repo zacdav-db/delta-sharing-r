@@ -5,7 +5,9 @@ offline on every supported runner. Download the `package-source` artifact from
 a successful main-branch run when preparing a release; do not rebuild a
 different archive for submission.
 
-To reproduce the source artifact locally:
+To reproduce the source artifact locally, use Python 3.11 or newer for the
+release scripts. Building the archive with vignettes also needs R, Pandoc,
+Cargo and Rust 1.88 or newer.
 
 ```sh
 cargo fetch --manifest-path src/rust/Cargo.toml --locked
@@ -56,15 +58,20 @@ Before submission, copy the final check counts and environments into
 `cran-comments.md`, inspect the source archive, and confirm that its checksum
 matches the artifact checked by CI.
 
-## Approving PR checks
+## Building the website
 
-A submitted approval starts CI for the reviewed commit. On the repository
-owner's own PR, the owner can submit a **Comment** review containing
-`/approve-ci`. From the PR branch, use the GitHub CLI.
+Run `Rscript tools/build-site.R` from the repository root to reproduce the
+PR and deployment builds. It skips examples so the site can build without
+compiling Rust. It also runs the same `pkgdown/post-reference.R` hook as
+a normal pkgdown build and checks the inherited links on both reader pages.
+New reader methods get their links from the generated reference.
 
-```sh
-gh pr review --comment --body '/approve-ci'
-```
+## Pull request checks
 
-Submit a fresh review after pushing changes. Once the required checks pass,
-the owner can merge the PR.
+For PRs the repository owner opens from a branch in this repository, CI
+runs automatically when the PR is ready for review. Reopening the PR or
+pushing another commit also starts the checks while the PR is out of draft.
+
+For other PRs, including forks, an approving review starts CI for the
+reviewed commit. A new commit needs a fresh approval. The same required
+checks must pass before merging either kind of PR.

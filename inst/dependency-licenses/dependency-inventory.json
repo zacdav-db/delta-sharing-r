@@ -178,6 +178,13 @@
       "name": "pkgdown",
       "relationship": "Config/Needs/website",
       "requirement": null
+    },
+    {
+      "distribution": "external R package; code is not bundled",
+      "license_authority": "the installed dependency's DESCRIPTION License field and license files",
+      "name": "xml2",
+      "relationship": "Config/Needs/website",
+      "requirement": null
     }
   ],
   "rust": {

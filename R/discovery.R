@@ -74,7 +74,7 @@ sharing_list_tables <- function(profile, auth, share, schema = NULL) {
 }
 
 discovery_name <- function(value, name, operation) {
-  if (!is_scalar_character(value) || grepl("[[:cntrl:]]", value)) {
+  if (!is_identifier_component(value)) {
     abort(
       "{.arg {name}} must be one non-empty name without control characters.",
       type = "validation",

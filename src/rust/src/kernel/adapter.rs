@@ -9,11 +9,12 @@ use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
 
-use arrow_array::{RecordBatch, RecordBatchReader};
+use arrow_array::{Array, Int64Array, RecordBatch, RecordBatchReader};
 use arrow_schema::{ArrowError, Schema, SchemaRef as ArrowSchemaRef};
 use delta_kernel::engine::arrow_conversion::TryIntoArrow;
 use delta_kernel::engine::arrow_data::EngineDataArrowExt;
 use delta_kernel::object_store::local::LocalFileSystem;
+use delta_kernel::schema::Schema as KernelSchema;
 use delta_kernel::table_changes::TableChanges;
 use delta_kernel::{DeltaResult, Engine, EngineData, Snapshot, SnapshotRef};
 use delta_kernel_default_engine::DefaultEngineBuilder;
@@ -23,7 +24,6 @@ const MAX_BATCH_SIZE: usize = 1_000_000;
 const MIN_SOURCE_BATCH_SIZE: usize = 1_000;
 const MAX_SOURCE_BATCH_SIZE: usize = 65_536;
 
-#[derive(Debug, Clone)]
 pub(crate) struct SnapshotReadOptions {
     table_location: String,
     columns: Option<Vec<String>>,
@@ -31,12 +31,12 @@ pub(crate) struct SnapshotReadOptions {
     batch_size: usize,
 }
 
-#[derive(Debug, Clone)]
 pub(crate) struct CdfReadOptions {
     table_location: String,
     columns: Option<Vec<String>>,
     start_version: u64,
     end_version: u64,
+    provider_versions: Vec<i64>,
     batch_size: usize,
 }
 
@@ -81,8 +81,24 @@ impl CdfReadOptions {
             columns,
             start_version,
             end_version,
+            provider_versions: Vec::new(),
             batch_size,
         })
+    }
+
+    /// Map compact local commits back to the original, inclusive provider range.
+    pub(crate) fn set_provider_versions(&mut self, versions: &[f64]) -> Result<(), String> {
+        if versions.first() != Some(&(self.start_version as f64))
+            || versions.last() != Some(&(self.end_version as f64))
+            || versions.windows(2).any(|pair| pair[0] >= pair[1])
+            || versions.iter().any(|v| v.fract() != 0.0)
+        {
+            return Err("invalid provider versions for the change feed".into());
+        }
+        self.provider_versions = versions.iter().map(|&v| v as i64).collect();
+        self.start_version = 0;
+        self.end_version = versions.len() as u64 - 1;
+        Ok(())
     }
 }
 
@@ -178,7 +194,6 @@ pub(crate) fn snapshot_reader(
         .with_schema(output_logical_schema.clone())
         .build()
         .map_err(|_| "Delta Kernel scan planning failed".to_string())?;
-    let mut output_projection = None;
 
     // Delta Kernel 0.26's default Parquet engine cannot currently decode a
     // zero-field physical schema. A projection containing only partition
@@ -216,30 +231,16 @@ pub(crate) fn snapshot_reader(
         scan = replacement.ok_or_else(|| {
             "Delta Kernel partition-only projection requires one physical data column".to_string()
         })?;
-        output_projection = Some((0..columns.len()).collect::<Vec<_>>());
     }
 
-    let physical_arrow_schema: Schema = scan
-        .logical_schema()
-        .as_ref()
-        .try_into_arrow()
-        .map_err(|_| "Delta Kernel logical schema conversion failed".to_string())?;
-    let output_arrow_schema: Schema = output_logical_schema
-        .as_ref()
-        .try_into_arrow()
-        .map_err(|_| "Delta Kernel logical schema conversion failed".to_string())?;
+    let schema = BatchSchema::try_new(scan.logical_schema(), output_logical_schema.num_fields())?;
     let source = scan
         .execute(engine.clone())
         .map_err(|_| "Delta Kernel scan initialization failed".to_string())?;
-    let source: KernelDataIterator = Box::new(source);
 
     Ok(Box::new(KernelRecordBatchReader {
-        schema: Arc::new(output_arrow_schema),
-        physical_schema: output_projection
-            .as_ref()
-            .map(|_| Arc::new(physical_arrow_schema)),
-        output_projection,
-        source,
+        schema,
+        source: Box::new(source),
         // These fields intentionally retain the engine and snapshot until the
         // Arrow stream is exhausted or released early.
         _engine: engine,
@@ -247,10 +248,8 @@ pub(crate) fn snapshot_reader(
             _snapshot: snapshot,
         },
         pending: None,
-        pending_offset: 0,
         remaining: options.limit,
         batch_size: options.batch_size,
-        terminal: false,
     }))
 }
 
@@ -285,37 +284,34 @@ pub(crate) fn cdf_reader(
         .map_err(|_| "Delta Kernel CDF preparation failed".to_string())?,
     );
 
-    let output_logical_schema = match options.columns.as_ref() {
-        Some(columns) => changes
-            .schema()
-            .project(columns)
-            .map_err(|_| "Delta Kernel CDF projection validation failed".to_string())?,
-        None => Arc::new(changes.schema().clone()),
-    };
-    let mut physical_logical_schema = output_logical_schema.clone();
-    let mut output_projection = None;
-    if let Some(columns) = options.columns.as_ref() {
-        let mut physical_columns = columns.clone();
+    // Kernel needs all CDF metadata columns, even for a narrower projection.
+    // Append any missing ones so the requested columns stay first and in order.
+    let (scan_schema, output_columns) = if let Some(mut columns) = options.columns {
+        let output_columns = columns.len();
         for cdf_column in CDF_COLUMNS {
-            if !physical_columns
+            if !columns
                 .iter()
                 .any(|column| column.eq_ignore_ascii_case(cdf_column))
             {
-                physical_columns.push(cdf_column.to_string());
+                columns.push(cdf_column.to_string());
             }
         }
-        physical_logical_schema = changes
+        let schema = changes
             .schema()
-            .project(&physical_columns)
+            .project(&columns)
             .map_err(|_| "Delta Kernel CDF projection validation failed".to_string())?;
-        output_projection = (physical_columns.len() != columns.len())
-            .then(|| (0..columns.len()).collect::<Vec<_>>());
-    }
+        (schema, output_columns)
+    } else {
+        (
+            Arc::new(changes.schema().clone()),
+            changes.schema().num_fields(),
+        )
+    };
 
     let mut scan = changes
         .clone()
         .scan_builder()
-        .with_schema(physical_logical_schema)
+        .with_schema(scan_schema)
         .build()
         .map_err(|_| "Delta Kernel CDF scan planning failed".to_string())?;
     // Inferred add/remove changes read Parquet without the CDF metadata
@@ -358,36 +354,26 @@ pub(crate) fn cdf_reader(
         scan = replacement.ok_or_else(|| {
             "Delta Kernel CDF projection requires one physical data column".to_string()
         })?;
-        output_projection = Some((0..output_logical_schema.num_fields()).collect());
     }
-    let physical_arrow_schema: Schema = scan
-        .logical_schema()
-        .as_ref()
-        .try_into_arrow()
-        .map_err(|_| "Delta Kernel CDF physical schema conversion failed".to_string())?;
-    let output_arrow_schema: Schema = output_logical_schema
-        .as_ref()
-        .try_into_arrow()
-        .map_err(|_| "Delta Kernel CDF logical schema conversion failed".to_string())?;
+    let mut schema = BatchSchema::try_new(scan.logical_schema(), output_columns)?;
+    // The metadata column can be omitted or placed anywhere by the projection.
+    if !options.provider_versions.is_empty() {
+        if let Ok(index) = schema.output.index_of("_commit_version") {
+            schema.version_map = Some((index, options.provider_versions));
+        }
+    }
     let source = scan
         .execute(engine.clone())
         .map_err(|_| "Delta Kernel CDF scan initialization failed".to_string())?;
-    let source: KernelDataIterator = Box::new(source);
 
     Ok(Box::new(KernelRecordBatchReader {
-        schema: Arc::new(output_arrow_schema),
-        physical_schema: output_projection
-            .as_ref()
-            .map(|_| Arc::new(physical_arrow_schema)),
-        output_projection,
-        source,
+        schema,
+        source: Box::new(source),
         _engine: engine,
         _owner: KernelReadOwner::TableChanges { _changes: changes },
         pending: None,
-        pending_offset: 0,
         remaining: None,
         batch_size: options.batch_size,
-        terminal: false,
     }))
 }
 
@@ -398,78 +384,94 @@ enum KernelReadOwner {
     TableChanges { _changes: Arc<TableChanges> },
 }
 
+// Both readers append hidden columns when required by Kernel. Convert the
+// scan schema once and use the same projection for the stream and its batches.
+struct BatchSchema {
+    scan: ArrowSchemaRef,
+    output: ArrowSchemaRef,
+    projection: Option<Vec<usize>>,
+    version_map: Option<(usize, Vec<i64>)>,
+}
+
+impl BatchSchema {
+    fn try_new(logical: &KernelSchema, output_columns: usize) -> Result<Self, String> {
+        let schema: Schema = logical
+            .try_into_arrow()
+            .map_err(|_| "Delta Kernel logical schema conversion failed".to_string())?;
+        let scan = Arc::new(schema);
+        let projection = (output_columns != scan.fields().len())
+            .then(|| (0..output_columns).collect::<Vec<_>>());
+        let output = match &projection {
+            Some(indices) => Arc::new(
+                scan.project(indices)
+                    .map_err(|_| "Delta Kernel output projection failed".to_string())?,
+            ),
+            None => scan.clone(),
+        };
+        Ok(Self {
+            scan,
+            output,
+            projection,
+            version_map: None,
+        })
+    }
+
+    fn apply(&self, batch: RecordBatch) -> Result<RecordBatch, ArrowError> {
+        let batch = batch.with_schema(self.scan.clone()).map_err(|_| {
+            ArrowError::SchemaError(
+                "Delta Kernel returned a batch outside its logical schema".into(),
+            )
+        })?;
+        let batch = match &self.projection {
+            Some(indices) => batch.project(indices).map_err(|_| {
+                ArrowError::SchemaError("Delta Kernel output projection failed".into())
+            })?,
+            None => batch,
+        };
+        let Some((index, versions)) = &self.version_map else {
+            return Ok(batch);
+        };
+        let local = batch
+            .column(*index)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .filter(|v| v.null_count() == 0)
+            .ok_or_else(|| ArrowError::SchemaError("Invalid CDF commit version column".into()))?;
+        let mapped = local
+            .values()
+            .iter()
+            .map(|&v| versions.get(v as usize).copied())
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| ArrowError::ComputeError("Unknown CDF commit version".into()))?;
+        let mut columns = batch.columns().to_vec();
+        columns[*index] = Arc::new(Int64Array::from(mapped));
+        RecordBatch::try_new(self.output.clone(), columns)
+    }
+}
+
 struct KernelRecordBatchReader {
-    schema: ArrowSchemaRef,
-    physical_schema: Option<ArrowSchemaRef>,
-    output_projection: Option<Vec<usize>>,
+    schema: BatchSchema,
     source: KernelDataIterator,
     _engine: Arc<dyn Engine>,
     _owner: KernelReadOwner,
-    pending: Option<RecordBatch>,
-    pending_offset: usize,
+    pending: Option<(RecordBatch, usize)>,
     remaining: Option<u64>,
     batch_size: usize,
-    terminal: bool,
 }
 
 impl KernelRecordBatchReader {
-    fn load_next_non_empty_batch(&mut self) -> Option<Result<(), ArrowError>> {
-        loop {
-            let data = match self.source.next()? {
-                Ok(data) => data,
-                Err(_) => {
-                    return Some(Err(ArrowError::ComputeError(
-                        "Delta Kernel data scan failed".to_string(),
-                    )));
-                }
-            };
-            let batch = match data.try_into_record_batch() {
-                Ok(batch) => batch,
-                Err(_) => {
-                    return Some(Err(ArrowError::ComputeError(
-                        "Delta Kernel Arrow conversion failed".to_string(),
-                    )));
-                }
-            };
-            if batch.num_rows() == 0 {
-                continue;
+    fn next_non_empty_batch(&mut self) -> Result<Option<RecordBatch>, ArrowError> {
+        for data in self.source.by_ref() {
+            let data =
+                data.map_err(|_| ArrowError::ComputeError("Delta Kernel data scan failed".into()))?;
+            let batch = data.try_into_record_batch().map_err(|_| {
+                ArrowError::ComputeError("Delta Kernel Arrow conversion failed".into())
+            })?;
+            if batch.num_rows() > 0 {
+                return self.schema.apply(batch).map(Some);
             }
-            let batch_schema = self
-                .physical_schema
-                .clone()
-                .unwrap_or_else(|| self.schema.clone());
-            let batch = match batch.with_schema(batch_schema) {
-                Ok(batch) => batch,
-                Err(_) => {
-                    return Some(Err(ArrowError::SchemaError(
-                        "Delta Kernel returned a batch outside its logical schema".to_string(),
-                    )));
-                }
-            };
-            let batch = match self.output_projection.as_ref() {
-                Some(projection) => match batch.project(projection) {
-                    Ok(batch) => match batch.with_schema(self.schema.clone()) {
-                        Ok(batch) => batch,
-                        Err(_) => {
-                            return Some(Err(ArrowError::SchemaError(
-                                "Delta Kernel returned a batch outside its projected schema"
-                                    .to_string(),
-                            )));
-                        }
-                    },
-                    Err(_) => {
-                        return Some(Err(ArrowError::SchemaError(
-                            "Delta Kernel output projection failed".to_string(),
-                        )));
-                    }
-                },
-                None => batch,
-            };
-
-            self.pending = Some(batch);
-            self.pending_offset = 0;
-            return Some(Ok(()));
         }
+        Ok(None)
     }
 }
 
@@ -477,44 +479,31 @@ impl Iterator for KernelRecordBatchReader {
     type Item = Result<RecordBatch, ArrowError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.terminal || self.remaining == Some(0) {
-            self.terminal = true;
+        if self.remaining == Some(0) {
             return None;
         }
 
-        let pending_rows = self.pending.as_ref().map_or(0, RecordBatch::num_rows);
-        if self.pending_offset >= pending_rows {
-            self.pending = None;
-            match self.load_next_non_empty_batch()? {
-                Ok(()) => {}
+        let (batch, offset) = match self.pending.take() {
+            Some(pending) => pending,
+            None => match self.next_non_empty_batch().transpose()? {
+                Ok(batch) => (batch, 0),
                 Err(error) => {
-                    self.terminal = true;
+                    self.remaining = Some(0);
                     return Some(Err(error));
                 }
-            }
-        }
-
-        let Some(batch) = self.pending.as_ref() else {
-            self.terminal = true;
-            return Some(Err(ArrowError::ComputeError(
-                "Delta Kernel batch state is invalid".to_string(),
-            )));
+            },
         };
-        let available = batch.num_rows() - self.pending_offset;
-        let limit_rows = self.remaining.map_or(available, |remaining| {
-            remaining.min(available as u64) as usize
-        });
-        let emit_rows = available.min(self.batch_size).min(limit_rows);
-
-        if emit_rows == 0 {
-            self.terminal = true;
-            return None;
-        }
-
-        let output = batch.slice(self.pending_offset, emit_rows);
-        self.pending_offset += emit_rows;
+        let mut rows = (batch.num_rows() - offset).min(self.batch_size);
         if let Some(remaining) = self.remaining.as_mut() {
-            *remaining -= emit_rows as u64;
+            rows = (*remaining).min(rows as u64) as usize;
+            *remaining -= rows as u64;
+        }
+        if rows == batch.num_rows() {
+            return Some(Ok(batch));
+        }
+        let output = batch.slice(offset, rows);
+        if offset + rows < batch.num_rows() && self.remaining != Some(0) {
+            self.pending = Some((batch, offset + rows));
         }
         Some(Ok(output))
     }
@@ -522,14 +511,12 @@ impl Iterator for KernelRecordBatchReader {
 
 impl RecordBatchReader for KernelRecordBatchReader {
     fn schema(&self) -> ArrowSchemaRef {
-        self.schema.clone()
+        self.schema.output.clone()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use arrow_array::Int64Array;
-
     use super::*;
 
     fn fixture_table(name: &str) -> String {
@@ -589,6 +576,25 @@ mod tests {
         let batches = reader.collect::<Result<Vec<_>, _>>().unwrap();
         assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 5);
         assert!(batches.iter().all(|batch| batch.num_rows() <= 2));
+    }
+
+    #[test]
+    fn compact_versions_must_be_ordered_whole_and_cover_both_bounds() {
+        let mut options = CdfReadOptions::try_new(fixture_table("cdf"), None, 3, 80, 1024).unwrap();
+        for invalid in [
+            &[][..],
+            &[0., 80.],
+            &[3., 79.],
+            &[3., 4., 4., 80.],
+            &[3., 20., 5., 80.],
+            &[3., 4.5, 80.],
+            &[3., f64::NAN, 80.],
+        ] {
+            assert!(options.set_provider_versions(invalid).is_err());
+        }
+        options.set_provider_versions(&[3., 4., 80.]).unwrap();
+        assert_eq!((options.start_version, options.end_version), (0, 2));
+        assert_eq!(options.provider_versions, [3, 4, 80]);
     }
 
     #[test]

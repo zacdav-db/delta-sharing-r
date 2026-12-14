@@ -3,6 +3,9 @@ url: https://zacdav-db.github.io/delta-sharing-r/
 template:
   bootstrap: 5
 
+redirects:
+  - ["reference/demo_profile.html", "reference/sharing_client.html"]
+
 navbar:
   structure:
     left: [intro, reference, articles]
@@ -20,6 +23,7 @@ reference:
     contents:
       - SharingSnapshot
       - SharingChanges
+      - SharingReader
 
 articles:
   - title: Guides

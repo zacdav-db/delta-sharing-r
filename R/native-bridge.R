@@ -51,7 +51,7 @@ validate_native_batch_size <- function(batch_size) {
       batch_size > MAX_BATCH_SIZE
   ) {
     abort(
-      "{.arg batch_size} must be one whole number between 1 and \\
+      "{.arg batch_size} must be one whole number between 1 and \
        {MAX_BATCH_SIZE}.",
       type = "validation",
       operation = "read_arrow_stream"
@@ -61,7 +61,7 @@ validate_native_batch_size <- function(batch_size) {
 }
 
 cdf_whole_version <- function(value, label) {
-  if (!rlang::is_scalar_integerish(value, finite = TRUE) || value < 0) {
+  if (!is_nonnegative_whole(value)) {
     abort(
       "{.arg {label}} must be a supported provider version.",
       type = "validation",
@@ -94,18 +94,14 @@ with_native_stream_conditions <- function(code, operation, stream = NULL) {
   tryCatch(
     code,
     error = function(condition) {
-      if (!is.null(stream)) {
-        release_materializer_stream(stream)
-      }
+      release_materializer_stream(stream)
       if (native_stream_was_interrupted(condition)) {
         abort_native_stream_interrupt(operation)
       }
       stop(condition)
     },
     interrupt = function(condition) {
-      if (!is.null(stream)) {
-        release_materializer_stream(stream)
-      }
+      release_materializer_stream(stream)
       abort_native_stream_interrupt(operation)
     }
   )
@@ -139,7 +135,8 @@ native_snapshot_stream <- function(
   table_location,
   columns = NULL,
   limit = NULL,
-  batch_size = 65536L
+  batch_size = 65536L,
+  private_log = FALSE
 ) {
   table_location <- validate_native_location(table_location)
   batch_size <- validate_native_batch_size(batch_size)
@@ -149,6 +146,7 @@ native_snapshot_stream <- function(
     C_delta_sharing_stream_from_snapshot,
     stream,
     table_location,
+    if (private_log) fs::path_real(tempdir()),
     columns,
     limit,
     batch_size
@@ -161,7 +159,9 @@ native_cdf_stream <- function(
   start_version,
   end_version,
   columns = NULL,
-  batch_size = 65536L
+  batch_size = 65536L,
+  private_log = FALSE,
+  provider_versions = NULL
 ) {
   table_location <- validate_native_location(table_location)
   batch_size <- validate_native_batch_size(batch_size)
@@ -180,9 +180,11 @@ native_cdf_stream <- function(
     C_delta_sharing_stream_from_cdf,
     stream,
     table_location,
+    if (private_log) fs::path_real(tempdir()),
     columns,
     start_version,
     end_version,
+    provider_versions,
     batch_size
   )
   interruptible_native_stream(stream)

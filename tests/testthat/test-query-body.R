@@ -44,12 +44,42 @@ test_that("a page token is included when present", {
   expect_equal(query_body(list(), "tok")$pageToken, "tok")
 })
 
+test_that("JSON preserves doubles and exactly representable large integers", {
+  values <- list(value = pi, size = 2^53 - 1)
+  hint <- query_body(list(predicate = values), NULL)$jsonPredicateHints
+  expect_identical(jsonlite::parse_json(hint), values)
+  lines <- log_json_lines(rep(list(list(add = values)), 16L))
+  expect_identical(jsonlite::parse_json(lines[[1]])$add, values)
+})
+
 test_that("snapshot timestamps are formatted for the wire", {
   timestamp <- as.POSIXct("2026-01-01", tz = "UTC")
 
   expect_identical(
     query_body(list(timestamp = timestamp), NULL)$timestamp,
     "2026-01-01T00:00:00Z"
+  )
+})
+
+test_that("POSIXct bounds retain fractional seconds in UTC", {
+  start <- as.POSIXct("2026-01-01", tz = "UTC") + 0.123
+  end <- start + 0.000456
+  attr(start, "tzone") <- "Australia/Sydney"
+  expect_identical(
+    query_body(list(timestamp = start), NULL)$timestamp,
+    "2026-01-01T00:00:00.123Z"
+  )
+  query <- changes_query(
+    list(starting_timestamp = start, ending_timestamp = end),
+    NULL
+  )
+  expect_identical(query$startingTimestamp, "2026-01-01T00:00:00.123Z")
+  expect_identical(query$endingTimestamp, "2026-01-01T00:00:00.123456Z")
+  future <- as.POSIXct("2107-01-01", tz = "UTC") + 0.999999
+  expect_identical(format_timestamp(future), "2107-01-01T00:00:00.999999Z")
+  expect_identical(
+    format_timestamp("2026-01-01T00:00:00.120Z"),
+    "2026-01-01T00:00:00.120Z"
   )
 })
 

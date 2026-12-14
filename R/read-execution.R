@@ -4,21 +4,9 @@
 # local path to the native kernel scan.
 
 # Fetch every Query Table page before starting one read-wide download pool.
-sharing_query_snapshot <- function(
-  profile,
-  auth,
-  identifier,
-  spec,
-  format
-) {
-  protocol <- NULL
-  metadata <- NULL
-  pages <- list()
-  page_token <- NULL
-  page_count <- 0L
-
-  repeat {
-    page_count <- page_count + 1L
+sharing_query_snapshot <- function(profile, auth, identifier, spec, format) {
+  version <- spec$version
+  pages <- collect_pages("read", function(page_token) {
     req <- sharing_request(
       profile,
       auth,
@@ -31,35 +19,28 @@ sharing_query_snapshot <- function(
     )
     req <- httr2::req_body_json(req, query_body(spec, page_token))
     resp <- httr2::req_perform(req)
-    actions <- parse_ndjson_lines(httr2::resp_body_string(resp), "read")
-    next_page_token <- find_next_page_token(actions, "read")
-    page <- purrr::reduce(
-      actions,
-      function(state, action) {
-        if (!is.null(action$protocol)) {
-          state$protocol <- action$protocol
-        } else if (!is.null(action$metaData)) {
-          state$metadata <- action$metaData
-        }
-        state
-      },
-      .init = list(
-        protocol = protocol,
-        metadata = metadata
-      )
-    )
-
-    pages[[page_count]] <- purrr::map(
-      purrr::keep(actions, function(action) !is.null(action$file)),
-      "file"
-    )
-
-    protocol <- page$protocol
-    metadata <- page$metadata
-    page_token <- next_page_token
-    if (is.null(page_token)) {
-      break
+    # Some providers omit the header. When present it must identify the
+    # requested snapshot, or the same snapshot as the previous pages.
+    if (!is.null(httr2::resp_header(resp, "delta-table-version"))) {
+      returned <- parse_version_header(resp, "read")
+      if (is_nonnegative_whole(version) && version != returned) {
+        abort(
+          "The server returned a different snapshot version.",
+          type = "protocol",
+          operation = "read"
+        )
+      }
+      version <<- returned
     }
+    parse_ndjson_response(resp, "read")
+  })
+
+  actions <- purrr::list_c(pages)
+  protocol <- NULL
+  metadata <- NULL
+  for (action in actions) {
+    protocol <- action[["protocol"]] %||% protocol
+    metadata <- action[["metaData"]] %||% action[["metadata"]] %||% metadata
   }
 
   if (is.null(protocol) || is.null(metadata)) {
@@ -73,8 +54,8 @@ sharing_query_snapshot <- function(
   list(
     protocol = protocol,
     metadata = metadata,
-    page_count = page_count,
-    files = purrr::list_flatten(pages)
+    page_count = length(pages),
+    files = purrr::compact(purrr::map(actions, "file"))
   )
 }
 
@@ -118,7 +99,7 @@ prepare_snapshot_query_log <- function(
         query_result$metadata,
         "read"
       ),
-      purrr::map_chr(staged$actions, log_json_line)
+      log_json_lines(staged$actions)
     )
     writeLines(lines, fs::path(log_dir, log_commit_name), useBytes = TRUE)
     list(
@@ -135,22 +116,18 @@ prepare_snapshot_query_log <- function(
 }
 
 prepare_cdf_query_log <- function(parsed) {
-  log <- prepare_log(function(log_dir) {
-    write_cdf_log(
-      log_dir,
-      parsed$protocol,
-      parsed$by_version,
-      parsed$start_version,
-      parsed$end_version
-    )
+  prepare_log(function(log_dir) {
+    write_cdf_log(log_dir, parsed$protocol, parsed$commits)
+    versions <- parsed$versions
+    end <- versions[[length(versions)]]
     list(
-      start_version = parsed$start_version,
-      end_version = parsed$end_version,
+      start_version = versions[[1L]],
+      end_version = end,
+      provider_versions = if (end != length(versions) - 1) versions,
       downloaded = parsed$downloaded,
       cache_hits = parsed$cache_hits
     )
   })
-  log
 }
 
 changes_query <- function(spec, page_token) {
@@ -185,14 +162,11 @@ sharing_query_changes <- function(
   cache_path,
   concurrency
 ) {
-  pages <- list()
-  page_token <- NULL
-  repeat {
+  pages <- collect_pages("changes", function(page_token) {
     req <- sharing_request(
       profile,
       auth,
       c(table_path(identifier), "changes"),
-      method = "GET",
       query = changes_query(spec, page_token)
     )
     req <- httr2::req_headers(
@@ -202,119 +176,60 @@ sharing_query_changes <- function(
         for_cdf = TRUE
       )
     )
-    resp <- httr2::req_perform(req)
-    page_actions <- parse_ndjson_lines(httr2::resp_body_string(resp), "changes")
-    pages[[length(pages) + 1L]] <- page_actions
-    page_token <- find_next_page_token(page_actions, "changes")
-    if (is.null(page_token)) {
-      break
-    }
+    parse_ndjson_response(httr2::req_perform(req), "changes")
+  })
+  parsed <- parse_cdf_actions(
+    purrr::list_c(pages),
+    spec$starting_version,
+    spec$ending_version,
+    require_timestamps = is.null(spec$columns) ||
+      "_commit_timestamp" %in% tolower(spec$columns)
+  )
+  if (length(parsed$files) == length(parsed$actions)) {
+    abort(
+      "The change data feed response did not include metadata.",
+      type = "protocol",
+      operation = "changes"
+    )
   }
-  actions <- purrr::list_c(pages)
-  file_indices <- which(purrr::map_lgl(actions, function(action) {
-    !is.null(action$file)
-  }))
-  files <- purrr::map(actions[file_indices], "file")
   staged <- stage_file_wrappers(
-    files,
+    parsed$files,
     "delta",
     cache_path,
     concurrency,
     "changes"
   )
-  actions[file_indices] <- purrr::map2(
-    actions[file_indices],
-    staged$actions,
-    function(action, staged_action) {
-      action$file$deltaSingleAction <- staged_action
-      action
-    }
+  list(
+    protocol = parsed$protocol,
+    versions = parsed$versions,
+    commits = cdf_commits(parsed, staged$actions),
+    downloaded = staged$downloaded,
+    cache_hits = staged$cache_hits
   )
-  parsed <- bucket_cdf_actions(
-    actions,
-    spec$starting_version,
-    spec$ending_version
-  )
-  parsed$downloaded <- staged$downloaded
-  parsed$cache_hits <- staged$cache_hits
-  parsed
 }
 
-# EndStreamAction is optional, but servers use it for pagination and failures.
-find_next_page_token <- function(actions, operation) {
-  action <- purrr::detect(actions, function(action) {
-    !is.null(action$endStreamAction)
-  })
-  terminal <- action$endStreamAction
-  if (!is.null(terminal$errorMessage)) {
-    abort(
-      "The server ended the query with an error: {terminal$errorMessage}",
-      type = "protocol",
-      operation = operation,
-      status_code = terminal$httpStatusErrorCode
-    )
+# Validate the entire response before staging any data. Keep the original
+# action order so that file actions can be inserted alongside metadata.
+parse_cdf_actions <- function(
+  actions,
+  start_version,
+  end_version,
+  require_timestamps = FALSE
+) {
+  # Once the server accepts a bound, it must also be usable as a log version.
+  if (!is.null(start_version)) {
+    start_version <- cdf_whole_version(start_version, "starting_version")
   }
-  token <- terminal$nextPageToken
-  if (is_scalar_character(token)) token else NULL
-}
-
-bucket_cdf_actions <- function(actions, start_version, end_version) {
+  if (!is.null(end_version)) {
+    end_version <- cdf_whole_version(end_version, "ending_version")
+  }
   protocol_action <- purrr::detect(
-    rev(actions),
-    function(action) !is.null(action$protocol)
+    actions,
+    function(action) !is.null(action[["protocol"]]),
+    .dir = "backward"
   )
-  protocol <- protocol_action$protocol$deltaProtocol %||%
-    protocol_action$protocol
-
-  # Normalize and group once rather than repeatedly growing each version list.
-  entries <- purrr::map(actions, function(action) {
-    if (!is.null(action$metaData)) {
-      # Metadata applies at the start of the range when the server omits a
-      # version (as Databricks does).
-      v <- action$metaData$version
-      if (is.null(v)) {
-        if (is.null(start_version)) {
-          abort(
-            "Timestamp-bounded change metadata did not include its version.",
-            type = "protocol",
-            operation = "changes"
-          )
-        }
-        v <- start_version
-      }
-      return(list(
-        version = v,
-        action = list(
-          metaData = action$metaData$deltaMetadata %||% action$metaData
-        )
-      ))
-    }
-    if (!is.null(action$file)) {
-      f <- action$file
-      return(list(
-        version = f$version,
-        timestamp_ms = f$timestamp,
-        action = f$deltaSingleAction
-      ))
-    }
-    NULL
-  })
-  entries <- purrr::compact(entries)
-  by_version <- split(
-    entries,
-    purrr::map_chr(entries, function(entry) as.character(entry$version))
-  )
-  by_version <- purrr::map(by_version, function(entries) {
-    last_file <- purrr::detect(
-      rev(entries),
-      function(entry) !is.null(entry$timestamp_ms)
-    )
-    list(
-      version = entries[[1L]]$version,
-      timestamp_ms = last_file$timestamp_ms %||% NA_real_,
-      actions = purrr::map(entries, "action")
-    )
-  })
+  protocol <- protocol_action[["protocol"]]
+  protocol <- protocol[["deltaProtocol"]] %||% protocol
   if (is.null(protocol)) {
     abort(
       "The change data feed response did not include a protocol.",
@@ -322,14 +237,45 @@ bucket_cdf_actions <- function(actions, start_version, end_version) {
       operation = "changes"
     )
   }
-  if (length(by_version) == 0L) {
+  # Preserve the protocol error class for callers handling missing versions.
+  entries <- lapply(actions, function(action) {
+    metadata <- action[["metaData"]] %||% action[["metadata"]]
+    if (!is.null(metadata)) {
+      # Some servers omit the version of metadata valid at the lower bound.
+      version <- metadata[["version"]] %||% start_version
+      if (is.null(version)) {
+        abort(
+          "Timestamp-bounded change metadata did not include its version.",
+          type = "protocol",
+          operation = "changes"
+        )
+      }
+      return(list(
+        version = version,
+        action = list(metaData = metadata[["deltaMetadata"]] %||% metadata)
+      ))
+    }
+    file <- action[["file"]]
+    if (!is.null(file)) {
+      return(list(version = file[["version"]], file = file))
+    }
+  })
+  entries <- purrr::compact(entries)
+  if (length(entries) == 0L) {
     abort(
       "The change data feed response did not include metadata or file actions.",
       type = "protocol",
       operation = "changes"
     )
   }
-  versions <- purrr::map_dbl(by_version, "version")
+  if (!purrr::every(entries, \(entry) is_nonnegative_whole(entry$version))) {
+    abort(
+      "A change data feed action is missing a valid version.",
+      type = "protocol",
+      operation = "changes"
+    )
+  }
+  versions <- purrr::map_dbl(entries, "version")
   below_start <- !is.null(start_version) && any(versions < start_version)
   above_end <- !is.null(end_version) && any(versions > end_version)
   if (below_start || above_end) {
@@ -339,27 +285,75 @@ bucket_cdf_actions <- function(actions, start_version, end_version) {
       operation = "changes"
     )
   }
+  files <- purrr::map(entries, "file")
+  file_indices <- which(!purrr::map_lgl(files, is.null))
+  files <- files[file_indices]
+  # Group by numeric position, independent of scipen and the size of any gap.
+  # The first commit carries the protocol even if it has no actions.
+  represented <- sort(unique(c(start_version, versions)))
+  positions <- match(versions, represented)
+  groups <- factor(positions, levels = seq_along(represented))
   list(
     protocol = protocol,
-    by_version = by_version,
-    start_version = start_version %||% min(versions),
-    end_version = max(versions)
+    versions = represented,
+    groups = unname(split(seq_along(entries), groups)),
+    timestamps = cdf_commit_times(
+      files,
+      positions[file_indices],
+      length(represented),
+      require_timestamps
+    ),
+    actions = purrr::map(entries, "action"),
+    files = files,
+    file_indices = file_indices
   )
 }
 
-encode_predicate_hint <- function(predicate) {
-  jsonlite::toJSON(
-    predicate,
-    auto_unbox = TRUE,
-    null = "null",
-    digits = NA
-  )
+# All files in a commit share a timestamp. Kernel uses the local log mtime
+# for this non-nullable column, so an absent time would become the read time.
+cdf_commit_times <- function(files, positions, count, required) {
+  times <- rep(NA_real_, count)
+  for (i in seq_along(files)) {
+    time <- files[[i]][["timestamp"]]
+    if (is.null(time)) next
+    pos <- positions[[i]]
+    if (
+      !is_nonnegative_whole(time) ||
+        (!is.na(times[[pos]]) && times[[pos]] != time)
+    ) {
+      abort(
+        "The server returned invalid or conflicting timestamps for a change commit.",
+        type = "protocol",
+        operation = "changes"
+      )
+    }
+    times[[pos]] <- time
+  }
+  if (required && anyNA(times[positions])) {
+    abort(
+      c(
+        "The server omitted the timestamp for a change commit.",
+        "i" = "Select columns without {.field _commit_timestamp} to read these changes."
+      ),
+      type = "protocol",
+      operation = "changes"
+    )
+  }
+  times
+}
+
+cdf_commits <- function(parsed, file_actions) {
+  actions <- parsed$actions
+  actions[parsed$file_indices] <- file_actions
+  purrr::map2(parsed$groups, parsed$timestamps, function(indices, time) {
+    list(timestamp_ms = time, actions = actions[indices])
+  })
 }
 
 query_body <- function(spec, page_token) {
   body <- list()
   if (!is.null(spec$predicate)) {
-    body$jsonPredicateHints <- encode_predicate_hint(spec$predicate)
+    body$jsonPredicateHints <- encode_json(spec$predicate)
   }
   if (!is.null(spec$limit)) body$limitHint <- spec$limit
   if (!is.null(spec$version)) {
@@ -411,6 +405,7 @@ prepare_snapshot_read <- function(
     log$root,
     native_snapshot_stream(
       table_location = log$path,
+      private_log = TRUE,
       columns = spec$columns,
       limit = spec$limit,
       batch_size = batch_size
@@ -443,8 +438,10 @@ sharing_changes_stream <- function(
     log$root,
     native_cdf_stream(
       table_location = log$path,
+      private_log = TRUE,
       start_version = log$start_version,
       end_version = log$end_version,
+      provider_versions = log$provider_versions,
       columns = spec$columns,
       batch_size = batch_size
     )
@@ -454,7 +451,14 @@ sharing_changes_stream <- function(
 # ---- Materializers ---------------------------------------------------------
 
 sharing_stream_to_arrow_reader <- function(stream) {
-  arrow::RecordBatchReader$import_from_c(stream)
+  # Force construction outside the handler so a failed promise isn't retried
+  # during cleanup. A successful import transfers ownership to the reader.
+  force(stream)
+  with_native_stream_conditions(
+    arrow::RecordBatchReader$import_from_c(stream),
+    operation = "read_arrow_stream",
+    stream = stream
+  )
 }
 
 sharing_stream_to_arrow <- function(
@@ -462,12 +466,8 @@ sharing_stream_to_arrow <- function(
   parquet_paths = NULL,
   batch_size = 65536L
 ) {
-  force(stream)
-  on.exit(release_materializer_stream(stream), add = TRUE)
   reader <- sharing_stream_to_arrow_reader(stream)
-  # Import moves stream ownership into the Arrow reader. Closing the original
-  # R pointer alone cannot release it after an eager read.
-  on.exit(try(reader$Close(), silent = TRUE), add = TRUE)
+  on.exit(try(reader$Close(), silent = TRUE))
   with_native_stream_conditions(
     {
       if (length(parquet_paths)) {
@@ -476,33 +476,19 @@ sharing_stream_to_arrow <- function(
       }
       reader$read_table()
     },
-    operation = "read_arrow_stream",
-    stream = stream
+    operation = "read_arrow_stream"
   )
 }
 
 sharing_stream_to_tibble <- function(stream) {
-  force(stream)
-  on.exit(release_materializer_stream(stream), add = TRUE)
+  table <- sharing_stream_to_arrow(stream)
   previous <- options(arrow.int64_downcast = FALSE)
-  on.exit(options(previous), add = TRUE)
-  reader <- with_native_stream_conditions(
-    sharing_stream_to_arrow_reader(stream),
-    operation = "read_arrow_stream",
-    stream = stream
-  )
-  # Import moves ownership to the reader. Close it before restoring options,
-  # including when reading or conversion fails.
-  on.exit(try(reader$Close(), silent = TRUE), add = TRUE, after = FALSE)
+  on.exit(options(previous))
   with_native_stream_conditions(
     {
-      table <- reader$read_table()
-      for (column in table$columns) {
-        check_arrow_integer64(column)
-      }
+      check_arrow_integer64(table$columns)
       tibble::as_tibble(as.data.frame(table))
     },
-    operation = "read_arrow_stream",
-    stream = stream
+    operation = "read_arrow_stream"
   )
 }

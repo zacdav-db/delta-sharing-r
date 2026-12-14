@@ -4,42 +4,40 @@
 \alias{SharingChanges}
 \title{Delta Sharing change data feed reader}
 \description{
-Delta Sharing change data feed reader
+Use \code{table$changes()} to read an inclusive range of changes. The server
+validates the supplied bounds. See \link{SharingReader} for result formats.
 
-Delta Sharing change data feed reader
-}
-\details{
-An immutable change data feed specification with Arrow materializers. Created
-by \code{SharingTable$changes()}. The sharing server validates the supplied bounds.
+To read \verb{_commit_timestamp}, the server must supply a timestamp for each
+commit with files. If these times are missing, use \code{columns} to select
+other fields.
 }
 \section{Super class}{
-\code{\link[delta.sharing:SharingReader]{delta.sharing::SharingReader}} -> \code{SharingChanges}
+\code{\link[delta.sharing:SharingReader]{SharingReader}} -> \code{SharingChanges}
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-SharingChanges-new}{\code{SharingChanges$new()}}
+  \itemize{
+    \item \href{#method-SharingChanges-initialize}{\code{SharingChanges$new()}}
+  }
 }
-}
-\if{html}{\out{
-<details><summary>Inherited methods</summary>
+\if{html}{\out{<details><summary>Inherited methods</summary>
 <ul>
-<li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="print"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-print'><code>delta.sharing::SharingReader$print()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_arrow"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_arrow'><code>delta.sharing::SharingReader$to_arrow()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_arrow_reader"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_arrow_reader'><code>delta.sharing::SharingReader$to_arrow_reader()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_arrow_stream"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_arrow_stream'><code>delta.sharing::SharingReader$to_arrow_stream()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_data_frame"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_data_frame'><code>delta.sharing::SharingReader$to_data_frame()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_tibble"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_tibble'><code>delta.sharing::SharingReader$to_tibble()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="print"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-print'><code>SharingReader$print()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_arrow"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_arrow'><code>SharingReader$to_arrow()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_arrow_reader"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_arrow_reader'><code>SharingReader$to_arrow_reader()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_arrow_stream"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_arrow_stream'><code>SharingReader$to_arrow_stream()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_data_frame"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_data_frame'><code>SharingReader$to_data_frame()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="delta.sharing" data-topic="SharingReader" data-id="to_tibble"><a href='../../delta.sharing/html/SharingReader.html#method-SharingReader-to_tibble'><code>SharingReader$to_tibble()</code></a></span></li>
 </ul>
-</details>
-}}
+</details>}}
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-SharingChanges-new"></a>}}
-\if{latex}{\out{\hypertarget{method-SharingChanges-new}{}}}
-\subsection{Method \code{new()}}{
-Create a changes reader. Prefer \code{SharingTable$changes()}.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingChanges$new(
+\if{html}{\out{<a id="method-SharingChanges-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-SharingChanges-initialize}{}}}
+\subsection{\code{SharingChanges$new()}}{
+  Create a changes reader. Prefer \code{SharingTable$changes()}.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingChanges$new(
   profile,
   auth,
   identifier,
@@ -50,19 +48,21 @@ Create a changes reader. Prefer \code{SharingTable$changes()}.
   columns = NULL,
   cache_path,
   concurrency
-)}\if{html}{\out{</div>}}
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{profile, auth, identifier}}{Internal client state.}
+      \item{\code{starting_version, ending_version}}{Inclusive version bounds.}
+      \item{\code{starting_timestamp, ending_timestamp}}{Inclusive timestamp bounds.}
+      \item{\code{columns}}{Column names to return. See \link{SharingTable}'s \code{changes()}
+method for details.}
+      \item{\code{cache_path, concurrency}}{Internal table execution settings.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{profile, auth, identifier}}{Internal client state.}
-
-\item{\code{starting_version, ending_version, starting_timestamp, ending_timestamp, columns}}{Query options; see \link{SharingTable}'s \code{changes()} method.}
-
-\item{\code{cache_path, concurrency}}{Internal table execution settings.}
-}
-\if{html}{\out{</div>}}
-}
-}
 }

@@ -12,5 +12,6 @@ by the provider's real version 1 actions.
 The four upstream Parquet payloads are byte-for-byte unchanged but use compact
 `a.parquet` through `d.parquet` names so the R source tarball remains portable.
 
-Rust tests copy the fixture and set distinct millisecond modification times on
-the two JSON commits. Git does not preserve file modification times.
+Rust tests read the fixture directly and check the inclusive version range.
+Git does not preserve file modification times. The R change-feed tests supply
+timestamps in the mocked file records and check the resulting Arrow values.

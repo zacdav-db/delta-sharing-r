@@ -2,152 +2,161 @@
 % Please edit documentation in R/readers.R
 \name{SharingReader}
 \alias{SharingReader}
-\title{Shared Delta Sharing reader}
+\title{Read results as R or Arrow objects}
 \description{
-Shared Delta Sharing reader
-
-Shared Delta Sharing reader
+\link{SharingSnapshot} and \link{SharingChanges} both provide these methods. Each
+call starts a fresh read. Use \code{to_tibble()} or \code{to_data_frame()} for R
+analysis, \code{to_arrow()} for an in-memory Arrow table, or \code{to_arrow_reader()}
+to consume batches after the files have been downloaded.
 }
-\details{
-Internal base class for snapshot and change readers. Public readers inherit
-its Arrow and data-frame materializers.
-}
-\keyword{internal}
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-SharingReader-to_arrow}{\code{SharingReader$to_arrow()}}
-\item \href{#method-SharingReader-to_arrow_reader}{\code{SharingReader$to_arrow_reader()}}
-\item \href{#method-SharingReader-to_tibble}{\code{SharingReader$to_tibble()}}
-\item \href{#method-SharingReader-to_data_frame}{\code{SharingReader$to_data_frame()}}
-\item \href{#method-SharingReader-to_arrow_stream}{\code{SharingReader$to_arrow_stream()}}
-\item \href{#method-SharingReader-print}{\code{SharingReader$print()}}
-}
+  \itemize{
+    \item \href{#method-SharingReader-to_arrow}{\code{SharingReader$to_arrow()}}
+    \item \href{#method-SharingReader-to_arrow_reader}{\code{SharingReader$to_arrow_reader()}}
+    \item \href{#method-SharingReader-to_tibble}{\code{SharingReader$to_tibble()}}
+    \item \href{#method-SharingReader-to_data_frame}{\code{SharingReader$to_data_frame()}}
+    \item \href{#method-SharingReader-to_arrow_stream}{\code{SharingReader$to_arrow_stream()}}
+    \item \href{#method-SharingReader-print}{\code{SharingReader$print()}}
+  }
 }
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingReader-to_arrow"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-to_arrow}{}}}
-\subsection{Method \code{to_arrow()}}{
-Materialize as an Arrow table.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingReader$to_arrow(batch_size = 65536L)}\if{html}{\out{</div>}}
+\subsection{\code{SharingReader$to_arrow()}}{
+  Materialize as an Arrow table.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingReader$to_arrow(batch_size = 65536L)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{batch_size}}{Rows per batch.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    An \code{arrow::Table}.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{batch_size}}{Rows per batch.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-An \code{arrow::Table}.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingReader-to_arrow_reader"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-to_arrow_reader}{}}}
-\subsection{Method \code{to_arrow_reader()}}{
-Expose a lazy Arrow record batch reader.
+\subsection{\code{SharingReader$to_arrow_reader()}}{
+  Expose a lazy Arrow record batch reader.
 Consume it or call \code{Close()} when reading it directly. Once passed
 to a scanner such as DuckDB, let Arrow manage its lifetime rather
 than closing the underlying stream while it may still be in use.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingReader$to_arrow_reader(batch_size = 65536L)}\if{html}{\out{</div>}}
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingReader$to_arrow_reader(batch_size = 65536L)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{batch_size}}{Rows per batch.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    An \code{arrow::RecordBatchReader}.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{batch_size}}{Rows per batch.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-An \code{arrow::RecordBatchReader}.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingReader-to_tibble"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-to_tibble}{}}}
-\subsection{Method \code{to_tibble()}}{
-Materialize as a tibble using Arrow's R type conversion.
-BIGINT columns become \code{bit64::integer64}, including small values,
-empty results, and nested columns. A valid BIGINT value of
--9223372036854775808 raises a conversion error because bit64 reserves
-that value for \code{NA}; use \code{to_arrow()} or \code{to_arrow_reader()} to
-retain it. Decimal columns use Arrow's default double conversion.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingReader$to_tibble(batch_size = 65536L)}\if{html}{\out{</div>}}
+\subsection{\code{SharingReader$to_tibble()}}{
+  Return a tibble. BIGINT columns use \code{bit64::integer64}
+even for small values, empty results and nested columns. Decimal
+columns become doubles.
+
+The \code{bit64} package reserves \code{-9223372036854775808} for \code{NA}. If this
+value occurs in the data, conversion fails. Use \code{to_arrow()} or
+\code{to_arrow_reader()} to keep the value.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingReader$to_tibble(batch_size = 65536L)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{batch_size}}{Rows per batch.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A \code{tibble::tbl_df}.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{batch_size}}{Rows per batch.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A \code{tibble::tbl_df}.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingReader-to_data_frame"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-to_data_frame}{}}}
-\subsection{Method \code{to_data_frame()}}{
-Materialize as a base data frame by dropping the tibble
+\subsection{\code{SharingReader$to_data_frame()}}{
+  Materialize as a base data frame by dropping the tibble
 class from \code{to_tibble()}.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingReader$to_data_frame(batch_size = 65536L)}\if{html}{\out{</div>}}
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingReader$to_data_frame(batch_size = 65536L)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{batch_size}}{Rows per batch.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A data frame.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{batch_size}}{Rows per batch.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A data frame.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingReader-to_arrow_stream"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-to_arrow_stream}{}}}
-\subsection{Method \code{to_arrow_stream()}}{
-Materialize as a lazy Arrow C stream.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingReader$to_arrow_stream(batch_size = 65536L)}\if{html}{\out{</div>}}
+\subsection{\code{SharingReader$to_arrow_stream()}}{
+  Materialize as a lazy Arrow C stream.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingReader$to_arrow_stream(batch_size = 65536L)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{batch_size}}{Rows per batch (1..1,000,000; default 65,536).}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A \code{nanoarrow_array_stream}.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{batch_size}}{Rows per batch (1..1,000,000; default 65,536).}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A \code{nanoarrow_array_stream}.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-SharingReader-print"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-print}{}}}
-\subsection{Method \code{print()}}{
-Print the reader.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{SharingReader$print(...)}\if{html}{\out{</div>}}
+\subsection{\code{SharingReader$print()}}{
+  Print the reader.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{SharingReader$print(...)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{...}}{Ignored.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{...}}{Ignored.}
-}
-\if{html}{\out{</div>}}
-}
-}
 }

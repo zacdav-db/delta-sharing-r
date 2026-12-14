@@ -44,14 +44,8 @@ jobs:
           needs: website
           cache-version: 1
 
-      - name: Build site
-        run: >-
-          pkgdown::build_site_github_pages(
-            new_process = FALSE,
-            install = FALSE,
-            examples = FALSE
-          )
-        shell: Rscript {0}
+      - name: Build site and check reader links
+        run: Rscript tools/build-site.R
 
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
