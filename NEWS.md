@@ -1,32 +1,44 @@
-# delta.sharing (development version)
+# delta.sharing 0.3.0
 
-- Keep distinct file IDs separate on case-insensitive filesystems and handle
-  long IDs without using them as R variable names.
-- Reject malformed file actions, blank response pages and mismatched snapshot
-  versions before downloading files. Check metadata streams for server errors.
-- Preserve commit timestamps to the millisecond. Report missing or conflicting
-  commit times and accept `integer64` change versions from earlier reads.
-- Keep full numeric precision in predicate hints and local log actions.
-  Use the version endpoint when a server rejects HEAD requests.
-- Removed `demo_profile()` because the public example share is unavailable.
-  Use `sharing_client()` with a profile supplied by your data provider.
-- Encode share, schema and table names as individual URL segments, including
-  on subsequent pages. Stop on repeated page tokens and server errors reported
-  at the end of a stream.
-- Preserve fractional seconds in `POSIXct` query bounds. Keep change feed
-  metadata and files together at large commit versions and check the returned
-  range before downloading files.
-- Use the downloaded file size when a server omits it. Check sizes across
-  duplicate file IDs, reject non-file cache entries and retain existing files
-  if a replacement fails.
-- Speed up reads with many files by reusing the cache directory URL and
-  verified sizes, publishing downloads in batches and encoding matching
-  Delta log actions together.
-- Release native streams when Arrow reader import fails. Check BIGINT values
-  across batches in one operation, including values in structs, lists and maps.
-- Write compact change feed logs that skip gaps between provider versions.
-  Release each private Delta log when its stream ends, fails or is released.
-  The downloaded data files remain available for reuse in the session.
+## Upgrading from 0.2.1
+
+- `demo_profile()` has been removed because the public example share is
+  unavailable. Pass your provider's profile to `sharing_client()` instead.
+- Change feeds now require a timestamp for each commit with files when
+  reading `_commit_timestamp`. This includes the default read of all columns.
+  If your provider omits timestamps, use `columns` to select other fields.
+  Earlier versions could return the local read time.
+
+## Correctness
+
+- Windows builds now choose the Rust target that matches R, fixing
+  installation from source on Windows ARM64.
+- Profile files opened through symbolic links are read in full. Errors for
+  malformed JSON no longer quote profile contents that may include credentials.
+- Reads now fail on malformed file actions, blank pages, repeated page tokens
+  and server errors at the end of a response. These could lead to incomplete
+  results. Snapshot versions and change feed bounds are checked before download.
+- Change feeds preserve millisecond timestamps, detect conflicting commit
+  times and accept `integer64` versions returned by earlier reads. Query bounds
+  preserve fractional seconds and predicate hints retain full numeric precision.
+- Share, schema and table names are encoded separately on every page. Version
+  lookups fall back to GET when a server rejects HEAD.
+- Distinct file IDs stay separate on case-insensitive filesystems. Long IDs
+  work without relying on R variable names. Cache checks detect conflicting
+  sizes and invalid entries, and a failed replacement preserves the existing file.
+  If the provider omits a size, the reader uses the downloaded file's size.
+
+## Performance and resource use
+
+- When collecting a snapshot, eligible Parquet files are scanned as one Arrow
+  dataset. For many small files, Delta Kernel avoids a separate pass over the
+  Parquet footers.
+- Readers batch file staging and log writes, reuse verified file sizes and
+  check nested BIGINT values across Arrow batches in one operation.
+- Change feeds skip gaps in the local log while preserving the provider's
+  commit versions. Readers release private logs when a stream ends, fails or
+  is released, and close native streams if Arrow import fails. Downloaded
+  files remain available for reuse in the session.
 
 # delta.sharing 0.2.1
 
