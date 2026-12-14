@@ -1,6 +1,8 @@
 name: Package check
 
 on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
   pull_request_review:
     types: [submitted]
   push:
@@ -12,11 +14,10 @@ permissions:
   contents: read
 
 concurrency:
-  # An unrelated review must not cancel an approved run.
+  # A review must not cancel a push or an approval for a different commit.
   group: >-
     package-check-${{ github.event.pull_request.number || github.ref }}-${{
-    (github.event.review.state == 'commented' && github.event.review.id) || github.event.review.state }}-${{
-    github.event.review.commit_id == github.event.pull_request.head.sha }}
+    github.event.review.state || github.event_name }}-${{ github.event.review.commit_id }}
   cancel-in-progress: true
 
 env:
@@ -26,22 +27,27 @@ env:
 
 jobs:
   rust:
+    # Skipped jobs need distinct names so they cannot satisfy required checks.
     if: &run-ci >-
-      github.event_name != 'pull_request_review' ||
-      (github.event.review.commit_id == github.event.pull_request.head.sha &&
-       (github.event.review.state == 'approved' ||
-        (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
-         github.event.review.user.login == github.repository_owner &&
-         github.event.pull_request.user.login == github.repository_owner)))
+      github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+        github.event.pull_request.user.login == github.repository_owner &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event.review.state == 'approved' &&
+        github.event.review.commit_id == github.event.pull_request.head.sha &&
+        (github.event.pull_request.user.login != github.repository_owner ||
+         github.event.pull_request.head.repo.full_name != github.repository))
     name: >-
       ${{ (
-        github.event_name != 'pull_request_review' ||
-        (github.event.review.commit_id == github.event.pull_request.head.sha &&
-         (github.event.review.state == 'approved' ||
-          (github.event.review.state == 'commented' && github.event.review.body == '/approve-ci' &&
-           github.event.review.user.login == github.repository_owner &&
-           github.event.pull_request.user.login == github.repository_owner)))
-      ) && 'Rust' || 'Awaiting approval (Rust)' }}
+        github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+          github.event.pull_request.user.login == github.repository_owner &&
+          github.event.pull_request.head.repo.full_name == github.repository) ||
+        (github.event.review.state == 'approved' &&
+          github.event.review.commit_id == github.event.pull_request.head.sha &&
+          (github.event.pull_request.user.login != github.repository_owner ||
+           github.event.pull_request.head.repo.full_name != github.repository))
+      ) && 'Rust' || 'Skipped (Rust)' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
@@ -208,7 +214,7 @@ jobs:
           retention-days: 7
 
   r:
-    name: ${{ needs.source.result == 'skipped' && 'Awaiting approval' || matrix.config.label }}
+    name: ${{ needs.source.result == 'skipped' && 'Skipped' || matrix.config.label }}
     needs: source
     runs-on: ${{ matrix.config.os }}
     timeout-minutes: 90

@@ -66,15 +66,12 @@ compiling Rust. It also runs the same `pkgdown/post-reference.R` hook as
 a normal pkgdown build and checks the inherited links on both reader pages.
 New reader methods get their links from the generated reference.
 
-## Approving PR checks
+## Pull request checks
 
-A submitted approval starts CI for the reviewed commit. On the repository
-owner's own PR, the owner can submit a **Comment** review containing
-`/approve-ci`. From the PR branch, use the GitHub CLI.
+For PRs the repository owner opens from a branch in this repository, CI
+runs automatically when the PR is ready for review. Reopening the PR or
+pushing another commit also starts the checks while the PR is out of draft.
 
-```sh
-gh pr review --comment --body '/approve-ci'
-```
-
-Submit a fresh review after pushing changes. Once the required checks pass,
-the owner can merge the PR.
+For other PRs, including forks, an approving review starts CI for the
+reviewed commit. A new commit needs a fresh approval. The same required
+checks must pass before merging either kind of PR.
