@@ -172,6 +172,75 @@ test_that("malformed CDF action versions produce protocol errors", {
   }
 })
 
+test_that("CDF never substitutes the time of a read for a missing timestamp", {
+  actions <- local_cdf_actions()
+  for (i in seq_along(actions)) {
+    if (!is.null(actions[[i]]$file)) actions[[i]]$file$timestamp <- NULL
+  }
+  body <- charToRaw(ndjson_body(actions))
+  httr2::local_mocked_responses(function(req) httr2::response(200, body = body))
+  table <- test_client()$table("sales.default.no_commit_times")
+  for (columns in list(NULL, "_commit_timestamp")) {
+    expect_error(
+      table$changes(starting_version = 1, columns = columns)$to_arrow(),
+      "timestamp",
+      class = "delta_sharing_protocol_error"
+    )
+  }
+  expect_length(fs::dir_ls(table$cache_path, all = TRUE), 0L)
+  versions <- table$changes(
+    starting_version = 1,
+    columns = "_commit_version"
+  )$to_tibble()
+  expect_setequal(as.numeric(versions$`_commit_version`), 1:2)
+})
+
+test_that("CDF validates metadata and timestamps before any download", {
+  original <- local_cdf_actions()
+  table <- test_client()$table("sales.default.invalid_change_metadata")
+  for (timestamp in list("bad", -1, 1.25, 9999)) {
+    actions <- original
+    actions[[3]]$file$timestamp <- timestamp
+    httr2::local_mocked_responses(list(httr2::response(
+      200,
+      body = charToRaw(ndjson_body(actions))
+    )))
+    expect_error(
+      table$changes(starting_version = 1)$to_tibble(),
+      "timestamp",
+      class = "delta_sharing_protocol_error"
+    )
+    expect_length(fs::dir_ls(table$cache_path, all = TRUE), 0L)
+  }
+
+  httr2::local_mocked_responses(list(httr2::response(
+    200,
+    body = charToRaw(ndjson_body(original[-2]))
+  )))
+  expect_error(
+    table$changes(starting_version = 1)$to_tibble(),
+    "metadata",
+    class = "delta_sharing_protocol_error"
+  )
+  expect_length(fs::dir_ls(table$cache_path, all = TRUE), 0L)
+})
+
+test_that("a commit can supply its timestamp on just one file", {
+  actions <- local_cdf_actions()
+  actions[[3]]$file$timestamp <- NULL
+  httr2::local_mocked_responses(list(httr2::response(
+    200,
+    body = charToRaw(ndjson_body(actions))
+  )))
+  result <- test_client()$table("sales.default.shared_time")$changes(
+    starting_version = 1
+  )$to_tibble()
+  expect_identical(
+    as.numeric(result$`_commit_timestamp`),
+    as.numeric(result$`_commit_version`)
+  )
+})
+
 test_that("CDF response versions define timestamp-bounded log bounds", {
   actions <- list(
     list(protocol = list(deltaProtocol = list(minReaderVersion = 1))),

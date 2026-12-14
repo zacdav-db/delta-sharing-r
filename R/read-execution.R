@@ -181,8 +181,17 @@ sharing_query_changes <- function(
   parsed <- parse_cdf_actions(
     purrr::list_c(pages),
     spec$starting_version,
-    spec$ending_version
+    spec$ending_version,
+    require_timestamps = is.null(spec$columns) ||
+      "_commit_timestamp" %in% tolower(spec$columns)
   )
+  if (length(parsed$files) == length(parsed$actions)) {
+    abort(
+      "The change data feed response did not include metadata.",
+      type = "protocol",
+      operation = "changes"
+    )
+  }
   staged <- stage_file_wrappers(
     parsed$files,
     "delta",
@@ -201,7 +210,12 @@ sharing_query_changes <- function(
 
 # Validate the entire response before staging any data. Keep the original
 # action order so that file actions can be inserted alongside metadata.
-parse_cdf_actions <- function(actions, start_version, end_version) {
+parse_cdf_actions <- function(
+  actions,
+  start_version,
+  end_version,
+  require_timestamps = FALSE
+) {
   # Once the server accepts a bound, it must also be usable as a log version.
   if (!is.null(start_version)) {
     start_version <- cdf_whole_version(start_version, "starting_version")
@@ -273,36 +287,66 @@ parse_cdf_actions <- function(actions, start_version, end_version) {
   }
   files <- purrr::map(entries, "file")
   file_indices <- which(!purrr::map_lgl(files, is.null))
+  files <- files[file_indices]
   # Group by numeric position, independent of scipen and the size of any gap.
   # The first commit carries the protocol even if it has no actions.
   represented <- sort(unique(c(start_version, versions)))
-  groups <- factor(
-    match(versions, represented),
-    levels = seq_along(represented)
-  )
+  positions <- match(versions, represented)
+  groups <- factor(positions, levels = seq_along(represented))
   list(
     protocol = protocol,
     versions = represented,
     groups = unname(split(seq_along(entries), groups)),
-    timestamps = purrr::map(entries, list("file", "timestamp")),
+    timestamps = cdf_commit_times(
+      files,
+      positions[file_indices],
+      length(represented),
+      require_timestamps
+    ),
     actions = purrr::map(entries, "action"),
-    files = files[file_indices],
+    files = files,
     file_indices = file_indices
   )
+}
+
+# All files in a commit share a timestamp. Kernel uses the local log mtime
+# for this non-nullable column, so an absent time would become the read time.
+cdf_commit_times <- function(files, positions, count, required) {
+  times <- rep(NA_real_, count)
+  for (i in seq_along(files)) {
+    time <- files[[i]][["timestamp"]]
+    if (is.null(time)) next
+    pos <- positions[[i]]
+    if (
+      !is_nonnegative_whole(time) ||
+        (!is.na(times[[pos]]) && times[[pos]] != time)
+    ) {
+      abort(
+        "The server returned invalid or conflicting timestamps for a change commit.",
+        type = "protocol",
+        operation = "changes"
+      )
+    }
+    times[[pos]] <- time
+  }
+  if (required && anyNA(times[positions])) {
+    abort(
+      c(
+        "The server omitted the timestamp for a change commit.",
+        "i" = "Select columns without {.field _commit_timestamp} to read these changes."
+      ),
+      type = "protocol",
+      operation = "changes"
+    )
+  }
+  times
 }
 
 cdf_commits <- function(parsed, file_actions) {
   actions <- parsed$actions
   actions[parsed$file_indices] <- file_actions
-  purrr::map(parsed$groups, function(indices) {
-    list(
-      timestamp_ms = purrr::detect(
-        parsed$timestamps[indices],
-        function(value) !is.null(value),
-        .dir = "backward"
-      ),
-      actions = actions[indices]
-    )
+  purrr::map2(parsed$groups, parsed$timestamps, function(indices, time) {
+    list(timestamp_ms = time, actions = actions[indices])
   })
 }
 
