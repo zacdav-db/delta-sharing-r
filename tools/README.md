@@ -58,6 +58,14 @@ Before submission, copy the final check counts and environments into
 `cran-comments.md`, inspect the source archive, and confirm that its checksum
 matches the artifact checked by CI.
 
+## Building the website
+
+Run `Rscript tools/build-site.R` from the repository root to reproduce the
+PR and deployment builds. It skips examples so the site can build without
+compiling Rust. It also runs the same `pkgdown/post-reference.R` hook as
+a normal pkgdown build and checks the inherited links on both reader pages.
+New reader methods get their links from the generated reference.
+
 ## Approving PR checks
 
 A submitted approval starts CI for the reviewed commit. On the repository

@@ -45,7 +45,7 @@ VignetteBuilder: knitr
 Config/Needs/check: rcmdcheck
 Config/Needs/coverage: covr
 Config/Needs/documentation: roxygen2
-Config/Needs/website: pkgdown
+Config/Needs/website: pkgdown, xml2
 Config/testthat/edition: 3
 Config/testthat/parallel: false
 Roxygen: list(markdown = TRUE)

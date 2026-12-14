@@ -24,8 +24,7 @@ to consume batches after the files have been downloaded.
 \if{html}{\out{<a id="method-SharingReader-to_arrow"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-to_arrow}{}}}
 \subsection{\code{SharingReader$to_arrow()}}{
-  \if{html}{\out{<a id="method-to_arrow">}}\if{html}{\out{</a>}}
-Materialize as an Arrow table.
+  Materialize as an Arrow table.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{SharingReader$to_arrow(batch_size = 65536L)}
@@ -47,8 +46,7 @@ Materialize as an Arrow table.
 \if{html}{\out{<a id="method-SharingReader-to_arrow_reader"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-to_arrow_reader}{}}}
 \subsection{\code{SharingReader$to_arrow_reader()}}{
-  \if{html}{\out{<a id="method-to_arrow_reader">}}\if{html}{\out{</a>}}
-Expose a lazy Arrow record batch reader.
+  Expose a lazy Arrow record batch reader.
 Consume it or call \code{Close()} when reading it directly. Once passed
 to a scanner such as DuckDB, let Arrow manage its lifetime rather
 than closing the underlying stream while it may still be in use.
@@ -73,10 +71,9 @@ than closing the underlying stream while it may still be in use.
 \if{html}{\out{<a id="method-SharingReader-to_tibble"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-to_tibble}{}}}
 \subsection{\code{SharingReader$to_tibble()}}{
-  \if{html}{\out{<a id="method-to_tibble">}}\if{html}{\out{</a>}}
-Return a tibble. BIGINT columns use \code{bit64::integer64} even for
-small values, empty results and nested columns. Decimal columns
-become doubles.
+  Return a tibble. BIGINT columns use \code{bit64::integer64}
+even for small values, empty results and nested columns. Decimal
+columns become doubles.
 
 The \code{bit64} package reserves \code{-9223372036854775808} for \code{NA}. If this
 value occurs in the data, conversion fails. Use \code{to_arrow()} or
@@ -102,8 +99,7 @@ value occurs in the data, conversion fails. Use \code{to_arrow()} or
 \if{html}{\out{<a id="method-SharingReader-to_data_frame"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-to_data_frame}{}}}
 \subsection{\code{SharingReader$to_data_frame()}}{
-  \if{html}{\out{<a id="method-to_data_frame">}}\if{html}{\out{</a>}}
-Materialize as a base data frame by dropping the tibble
+  Materialize as a base data frame by dropping the tibble
 class from \code{to_tibble()}.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
@@ -126,8 +122,7 @@ class from \code{to_tibble()}.
 \if{html}{\out{<a id="method-SharingReader-to_arrow_stream"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-to_arrow_stream}{}}}
 \subsection{\code{SharingReader$to_arrow_stream()}}{
-  \if{html}{\out{<a id="method-to_arrow_stream">}}\if{html}{\out{</a>}}
-Materialize as a lazy Arrow C stream.
+  Materialize as a lazy Arrow C stream.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{SharingReader$to_arrow_stream(batch_size = 65536L)}
@@ -149,8 +144,7 @@ Materialize as a lazy Arrow C stream.
 \if{html}{\out{<a id="method-SharingReader-print"></a>}}
 \if{latex}{\out{\hypertarget{method-SharingReader-print}{}}}
 \subsection{\code{SharingReader$print()}}{
-  \if{html}{\out{<a id="method-print">}}\if{html}{\out{</a>}}
-Print the reader.
+  Print the reader.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{SharingReader$print(...)}

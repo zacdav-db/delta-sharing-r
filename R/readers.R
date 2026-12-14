@@ -42,17 +42,14 @@ SharingReader <- R6Class(
   "SharingReader",
   cloneable = FALSE,
   public = list(
-    # pkgdown links inherited methods without the class name in the anchor.
-    #' @description <a id="method-to_arrow"></a>
-    #'   Materialize as an Arrow table.
+    #' @description Materialize as an Arrow table.
     #' @param batch_size Rows per batch.
     #' @return An `arrow::Table`.
     to_arrow = function(batch_size = 65536L) {
       private$collect_arrow(batch_size)
     },
 
-    #' @description <a id="method-to_arrow_reader"></a>
-    #'   Expose a lazy Arrow record batch reader.
+    #' @description Expose a lazy Arrow record batch reader.
     #'   Consume it or call `Close()` when reading it directly. Once passed
     #'   to a scanner such as DuckDB, let Arrow manage its lifetime rather
     #'   than closing the underlying stream while it may still be in use.
@@ -64,10 +61,9 @@ SharingReader <- R6Class(
       )
     },
 
-    #' @description <a id="method-to_tibble"></a>
-    #'   Return a tibble. BIGINT columns use `bit64::integer64` even for
-    #'   small values, empty results and nested columns. Decimal columns
-    #'   become doubles.
+    #' @description Return a tibble. BIGINT columns use `bit64::integer64`
+    #'   even for small values, empty results and nested columns. Decimal
+    #'   columns become doubles.
     #'
     #'   The `bit64` package reserves `-9223372036854775808` for `NA`. If this
     #'   value occurs in the data, conversion fails. Use `to_arrow()` or
@@ -80,8 +76,7 @@ SharingReader <- R6Class(
       )
     },
 
-    #' @description <a id="method-to_data_frame"></a>
-    #'   Materialize as a base data frame by dropping the tibble
+    #' @description Materialize as a base data frame by dropping the tibble
     #'   class from `to_tibble()`.
     #' @param batch_size Rows per batch.
     #' @return A data frame.
@@ -91,16 +86,14 @@ SharingReader <- R6Class(
       )
     },
 
-    #' @description <a id="method-to_arrow_stream"></a>
-    #'   Materialize as a lazy Arrow C stream.
+    #' @description Materialize as a lazy Arrow C stream.
     #' @param batch_size Rows per batch (1..1,000,000; default 65,536).
     #' @return A `nanoarrow_array_stream`.
     to_arrow_stream = function(batch_size = 65536L) {
       private$open_stream(batch_size)
     },
 
-    #' @description <a id="method-print"></a>
-    #'   Print the reader.
+    #' @description Print the reader.
     #' @param ... Ignored.
     print = function(...) {
       id <- private$identifier
