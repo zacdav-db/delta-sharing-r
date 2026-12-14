@@ -160,7 +160,8 @@ native_cdf_stream <- function(
   end_version,
   columns = NULL,
   batch_size = 65536L,
-  private_log = FALSE
+  private_log = FALSE,
+  provider_versions = NULL
 ) {
   table_location <- validate_native_location(table_location)
   batch_size <- validate_native_batch_size(batch_size)
@@ -183,6 +184,7 @@ native_cdf_stream <- function(
     columns,
     start_version,
     end_version,
+    provider_versions,
     batch_size
   )
   interruptible_native_stream(stream)

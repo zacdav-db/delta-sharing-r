@@ -369,6 +369,7 @@ static SEXP delta_sharing_stream_from_cdf(
     SEXP columns,
     SEXP start_version,
     SEXP end_version,
+    SEXP provider_versions,
     SEXP batch_size) {
   const DeltaSharingReadArguments arguments = read_arguments(
       stream_xptr, table_location, session_dir, columns, batch_size);
@@ -376,6 +377,9 @@ static SEXP delta_sharing_stream_from_cdf(
       read_whole_number(start_version, "start_version");
   const uint64_t end_version_value =
       read_whole_number(end_version, "end_version");
+  if (provider_versions != R_NilValue && TYPEOF(provider_versions) != REALSXP) {
+    Rf_error("`provider_versions` must be NULL or a numeric vector.");
+  }
 
   char error[DELTA_SHARING_ERROR_CAPACITY] = {0};
   const int32_t status = delta_sharing_native_populate_cdf_stream(
@@ -386,6 +390,8 @@ static SEXP delta_sharing_stream_from_cdf(
       arguments.columns.count,
       start_version_value,
       end_version_value,
+      provider_versions == R_NilValue ? NULL : REAL(provider_versions),
+      provider_versions == R_NilValue ? 0 : (size_t)XLENGTH(provider_versions),
       arguments.batch_size,
       error,
       sizeof(error));
@@ -402,7 +408,7 @@ static const R_CallMethodDef call_methods[] = {
      6},
     {"delta_sharing_stream_from_cdf",
      (DL_FUNC)&delta_sharing_stream_from_cdf,
-     7},
+     8},
     {NULL, NULL, 0}};
 
 void attribute_visible R_init_delta_sharing(DllInfo *dll) {

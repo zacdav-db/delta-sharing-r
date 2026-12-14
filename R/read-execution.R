@@ -112,16 +112,13 @@ prepare_snapshot_query_log <- function(
 
 prepare_cdf_query_log <- function(parsed) {
   prepare_log(function(log_dir) {
-    write_cdf_log(
-      log_dir,
-      parsed$protocol,
-      parsed$by_version,
-      parsed$start_version,
-      parsed$end_version
-    )
+    write_cdf_log(log_dir, parsed$protocol, parsed$commits)
+    versions <- parsed$versions
+    end <- versions[[length(versions)]]
     list(
-      start_version = parsed$start_version,
-      end_version = parsed$end_version,
+      start_version = versions[[1L]],
+      end_version = end,
+      provider_versions = if (end != length(versions) - 1) versions,
       downloaded = parsed$downloaded,
       cache_hits = parsed$cache_hits
     )
@@ -190,9 +187,8 @@ sharing_query_changes <- function(
   )
   list(
     protocol = parsed$protocol,
-    by_version = cdf_commits(parsed, staged$actions),
-    start_version = parsed$start_version,
-    end_version = parsed$end_version,
+    versions = parsed$versions,
+    commits = cdf_commits(parsed, staged$actions),
     downloaded = staged$downloaded,
     cache_hits = staged$cache_hits
   )
@@ -299,23 +295,28 @@ parse_cdf_actions <- function(actions, start_version, end_version) {
   }
   files <- purrr::map(entries, "file")
   file_indices <- which(!purrr::map_lgl(files, is.null))
+  # Group by numeric position, independent of scipen and the size of any gap.
+  # The first commit carries the protocol even if it has no actions.
+  represented <- sort(unique(c(start_version, versions)))
+  groups <- factor(
+    match(versions, represented),
+    levels = seq_along(represented)
+  )
   list(
     protocol = protocol,
-    versions = versions,
+    versions = represented,
+    groups = unname(split(seq_along(entries), groups)),
     timestamps = purrr::map(entries, list("file", "timestamp")),
     actions = purrr::map(entries, "action"),
     files = files[file_indices],
-    file_indices = file_indices,
-    start_version = start_version %||% min(versions),
-    end_version = max(versions)
+    file_indices = file_indices
   )
 }
 
 cdf_commits <- function(parsed, file_actions) {
   actions <- parsed$actions
   actions[parsed$file_indices] <- file_actions
-  groups <- split(seq_along(actions), cdf_version_key(parsed$versions))
-  purrr::map(groups, function(indices) {
+  purrr::map(parsed$groups, function(indices) {
     list(
       timestamp_ms = purrr::detect(
         parsed$timestamps[indices],
@@ -418,6 +419,7 @@ sharing_changes_stream <- function(
       private_log = TRUE,
       start_version = log$start_version,
       end_version = log$end_version,
+      provider_versions = log$provider_versions,
       columns = spec$columns,
       batch_size = batch_size
     )

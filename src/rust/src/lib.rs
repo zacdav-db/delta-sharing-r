@@ -195,7 +195,8 @@ pub unsafe extern "C" fn delta_sharing_native_populate_snapshot_stream(
 /// # Safety
 ///
 /// The pointer and string requirements match
-/// `delta_sharing_native_populate_snapshot_stream`.
+/// `delta_sharing_native_populate_snapshot_stream`. For a nonzero
+/// `version_count`, `provider_versions` must point to that many readable doubles.
 #[no_mangle]
 pub unsafe extern "C" fn delta_sharing_native_populate_cdf_stream(
     destination: *mut FFI_ArrowArrayStream,
@@ -205,6 +206,8 @@ pub unsafe extern "C" fn delta_sharing_native_populate_cdf_stream(
     column_count: usize,
     start_version: u64,
     end_version: u64,
+    provider_versions: *const f64,
+    version_count: usize,
     batch_size: u32,
     error_buffer: *mut c_char,
     error_capacity: usize,
@@ -215,13 +218,21 @@ pub unsafe extern "C" fn delta_sharing_native_populate_cdf_stream(
         // SAFETY: these pointers have the lifetime and layout required above.
         let inputs =
             unsafe { read_scan_inputs(table_location, session_dir, columns, column_count) }?;
-        let options = CdfReadOptions::try_new(
+        let mut options = CdfReadOptions::try_new(
             inputs.location,
             inputs.columns,
             start_version,
             end_version,
             batch_size as usize,
         )?;
+        if version_count > 0 {
+            if provider_versions.is_null() {
+                return Err("missing provider versions".into());
+            }
+            // SAFETY: the caller keeps this array alive for the entire call.
+            let versions = unsafe { std::slice::from_raw_parts(provider_versions, version_count) };
+            options.set_provider_versions(versions)?;
+        }
         stream::populate_stream(destination, || {
             let reader = kernel::adapter::cdf_reader(options)?;
             Ok(stream::record_batch_stream(reader, inputs.log))

@@ -126,46 +126,16 @@ prepare_log <- function(write) {
   })
 }
 
-# Numeric bounds and integer wire versions must share keys regardless of scipen.
-cdf_version_key <- function(version) {
-  sprintf("%.0f", version)
-}
-
-# Change data feed: the kernel's TableChanges reads a real multi-version log,
-# so this writes one commit per version across the observed `[start, end]` range
-# (including interior versions with no changes). The protocol goes in the first
-# commit and each commit's mtime is set to the version timestamp (the kernel
-# derives `_commit_timestamp` from it). When the range does not start at 0 a
-# fake checkpoint at `{start-1}` lets the kernel begin there without earlier
-# commits.
-# `by_version` is keyed by cdf_version_key(version) ->
-# list(timestamp_ms=, actions=list(...)); `protocol` is pre-unwrapped.
-write_cdf_log <- function(
-  log_dir,
-  protocol,
-  by_version,
-  start_version,
-  end_version
-) {
-  if (start_version > 0) {
-    write_fake_checkpoint(log_dir, start_version - 1)
-  }
-
-  versions <- seq.int(start_version, end_version)
-  commits <- by_version[cdf_version_key(versions)]
-  purrr::walk2(versions, commits, function(version, version_data) {
-    actions <- version_data$actions %||% list()
-
-    if (version == start_version) {
+# Kernel reads a continuous sequence starting at zero. Number only the
+# represented commits, in provider order, and retain their original mtimes.
+# The native reader restores the provider's version column before export.
+write_cdf_log <- function(log_dir, protocol, commits) {
+  purrr::walk2(seq_along(commits) - 1L, commits, function(index, commit) {
+    actions <- commit$actions %||% list()
+    if (index == 0L) {
       actions <- c(list(list(protocol = protocol)), actions)
     }
-
-    write_cdf_commit(
-      log_dir,
-      version,
-      actions,
-      timestamp_ms = version_data$timestamp_ms
-    )
+    write_cdf_commit(log_dir, index, actions, commit$timestamp_ms)
   })
   invisible(NULL)
 }
@@ -174,8 +144,7 @@ cdf_commit_name <- function(version) {
   sprintf("%020.0f.json", version)
 }
 
-# Write one CDF commit and preserve the provider's timestamp. Empty `actions`
-# deliberately create an empty commit so the synthetic log has no version gaps.
+# Kernel derives the commit timestamp from the file's modification time.
 write_cdf_commit <- function(log_dir, version, actions, timestamp_ms = NULL) {
   commit <- fs::path(log_dir, cdf_commit_name(version))
   writeLines(log_json_lines(actions), commit, useBytes = TRUE)
@@ -190,24 +159,4 @@ write_cdf_commit <- function(log_dir, version, actions, timestamp_ms = NULL) {
   }
 
   invisible(commit)
-}
-
-# A minimal valid checkpoint lets the kernel treat `checkpoint_version` as the
-# log's starting point, so a CDF range that begins above 0 needs no earlier
-# commits. The parquet bytes are a shared fixture (see inst/extdata).
-write_fake_checkpoint <- function(log_dir, checkpoint_version) {
-  src <- system.file(
-    "extdata",
-    "fake_checkpoint.parquet",
-    package = "delta.sharing"
-  )
-  bytes <- readBin(src, "raw", fs::file_size(src))
-  name <- sprintf("%020.0f.checkpoint.parquet", checkpoint_version)
-  writeBin(bytes, fs::path(log_dir, name))
-  last <- sprintf(
-    '{"version":%.0f,"size":%d}',
-    checkpoint_version,
-    length(bytes)
-  )
-  writeChar(last, fs::path(log_dir, "_last_checkpoint"), eos = NULL)
 }

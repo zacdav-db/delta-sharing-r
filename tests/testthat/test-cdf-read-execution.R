@@ -76,17 +76,16 @@ test_that("CDF actions retain versioned metadata and response bounds", {
 
   parsed <- parse_cdf_actions(actions, 1, 4)
 
-  expect_equal(parsed$start_version, 1)
-  expect_equal(parsed$end_version, 4)
+  expect_equal(parsed$versions, c(1, 3, 4))
   commits <- cdf_commits(parsed, purrr::map(parsed$files, "deltaSingleAction"))
-  expect_setequal(names(commits), c("1", "3", "4"))
-  expect_equal(commits[["1"]]$actions[[1]]$metaData$id, "table")
+  expect_length(commits, 3L)
+  expect_equal(commits[[1]]$actions[[1]]$metaData$id, "table")
   expect_equal(
-    commits[["1"]]$actions[[2]]$add$path,
+    commits[[1]]$actions[[2]]$add$path,
     "one.parquet"
   )
   expect_equal(
-    commits[["4"]]$actions[[1]]$metaData$name,
+    commits[[3]]$actions[[1]]$metaData$name,
     "renamed"
   )
 })
@@ -106,8 +105,7 @@ test_that("CDF effective end contracts to the last returned version", {
 
   parsed <- parse_cdf_actions(actions, 1, 4)
 
-  expect_equal(parsed$start_version, 1)
-  expect_equal(parsed$end_version, 3)
+  expect_equal(parsed$versions, c(1, 3))
 })
 
 test_that("CDF groups integer and numeric versions independent of scientific notation", {
@@ -169,8 +167,7 @@ test_that("CDF response versions define timestamp-bounded log bounds", {
 
   parsed <- parse_cdf_actions(actions, NULL, NULL)
 
-  expect_equal(parsed$start_version, 2)
-  expect_equal(parsed$end_version, 3)
+  expect_equal(parsed$versions, c(2, 3))
 })
 
 test_that("timestamp-bounded CDF metadata must identify its version", {
@@ -220,16 +217,14 @@ test_that("an invalid CDF range fails before downloading any files", {
   expect_length(fs::dir_ls(table$cache_path), 0L)
 })
 
-test_that("prepared CDF logs span the effective response range", {
+test_that("local CDF commits are compact and retain provider timestamps", {
   protocol <- list(minReaderVersion = 1, minWriterVersion = 2)
-  by_version <- list(
-    "1" = list(
-      version = 1,
+  commits <- list(
+    list(
       timestamp_ms = 1000,
       actions = list(list(metaData = list(id = "table")))
     ),
-    "3" = list(
-      version = 3,
+    list(
       timestamp_ms = 3000,
       actions = list(list(add = list(path = "three.parquet")))
     )
@@ -237,9 +232,8 @@ test_that("prepared CDF logs span the effective response range", {
 
   log <- prepare_cdf_query_log(list(
     protocol = protocol,
-    by_version = by_version,
-    start_version = 1,
-    end_version = 3,
+    commits = commits,
+    versions = c(1, 3),
     downloaded = 2L,
     cache_hits = 1L
   ))
@@ -251,41 +245,89 @@ test_that("prepared CDF logs span the effective response range", {
 
   expect_equal(log$start_version, 1)
   expect_equal(log$end_version, 3)
+  expect_equal(log$provider_versions, c(1, 3))
   expect_equal(log$downloaded, 2L)
   expect_equal(log$cache_hits, 1L)
-  expect_setequal(
-    entries,
-    c(
-      "00000000000000000000.checkpoint.parquet",
-      "_last_checkpoint",
-      "00000000000000000001.json",
-      "00000000000000000002.json",
-      "00000000000000000003.json"
-    )
-  )
-  expect_length(
-    readLines(fs::path(log_dir, cdf_commit_name(2))),
-    0L
-  )
+  expect_setequal(entries, cdf_commit_name(0:1))
   expect_equal(
-    readLines(fs::path(log_dir, cdf_commit_name(1))),
+    readLines(fs::path(log_dir, cdf_commit_name(0))),
     c(
       encode_json(list(protocol = protocol)),
       encode_json(list(metaData = list(id = "table")))
     )
   )
   expect_equal(
-    readLines(fs::path(log_dir, cdf_commit_name(3))),
+    readLines(fs::path(log_dir, cdf_commit_name(1))),
     '{"add":{"path":"three.parquet"}}'
   )
 
   commit_times <- fs::file_info(
-    fs::path(log_dir, cdf_commit_name(c(1, 3)))
+    fs::path(log_dir, cdf_commit_name(0:1))
   )
   expect_equal(
     as.numeric(commit_times$modification_time),
     c(1, 3),
     tolerance = 0.01
+  )
+})
+
+test_that("sparse logs order unsorted actions after the initial protocol", {
+  dir <- withr::local_tempdir()
+  protocol <- list(minReaderVersion = 1L, minWriterVersion = 2L)
+  actions <- list(
+    list(protocol = protocol),
+    list(file = list(version = 8)),
+    list(file = list(version = 3, timestamp = 1234000))
+  )
+  parsed <- parse_cdf_actions(actions, 0, 8)
+  commits <- cdf_commits(
+    parsed,
+    list(
+      list(add = list(path = "last.parquet")),
+      list(add = list(path = "first.parquet"))
+    )
+  )
+  write_cdf_log(dir, protocol, commits)
+  paths <- fs::path(dir, cdf_commit_name(0:2))
+  expect_setequal(list.files(dir), cdf_commit_name(0:2))
+  expect_equal(parsed$versions, c(0, 3, 8))
+  expect_equal(
+    readLines(paths[1]),
+    '{"protocol":{"minReaderVersion":1,"minWriterVersion":2}}'
+  )
+  expect_equal(readLines(paths[2]), '{"add":{"path":"first.parquet"}}')
+  expect_equal(as.numeric(file.mtime(paths[2])), 1234, tolerance = 0.01)
+  expect_equal(readLines(paths[3]), '{"add":{"path":"last.parquet"}}')
+})
+
+test_that("sparse streams expose provider versions in projected Arrow batches", {
+  actions <- local_cdf_actions()
+  last <- 4294967301
+  for (i in seq_along(actions)) {
+    if (isTRUE(actions[[i]]$file$version == 2)) {
+      actions[[i]]$file$version <- last
+    }
+  }
+  body <- charToRaw(ndjson_body(actions))
+  httr2::local_mocked_responses(function(req) httr2::response(200, body = body))
+  table <- test_client()$table("tests.default.sparse-versions")
+  withr::defer(fs::dir_delete(table$cache_path))
+  read <- table$changes(
+    starting_version = 1,
+    ending_version = last,
+    columns = c("_commit_timestamp", "_commit_version", "id")
+  )
+  reader <- read$to_arrow_reader(batch_size = 1L)
+  withr::defer(reader$Close())
+  data <- reader$read_table()
+  expect_true(data[[2]]$type$Equals(arrow::int64()))
+  times <- as.numeric(as.vector(data[[1]]))
+  versions <- as.numeric(as.vector(data[[2]]))
+  expect_setequal(times, c(1, 2))
+  expect_equal(versions, ifelse(times == 1, 1, last))
+  expect_identical(
+    read$to_tibble(batch_size = 2L)$id,
+    table$changes(starting_version = 1, columns = "id")$to_tibble()$id
   )
 })
 

@@ -26,6 +26,8 @@ int32_t delta_sharing_native_populate_cdf_stream(
     size_t column_count,
     uint64_t start_version,
     uint64_t end_version,
+    const double *provider_versions,
+    size_t version_count,
     uint32_t batch_size,
     char *error_buffer,
     size_t error_capacity);

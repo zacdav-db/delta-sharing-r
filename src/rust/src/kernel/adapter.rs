@@ -9,7 +9,7 @@ use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
 
-use arrow_array::{RecordBatch, RecordBatchReader};
+use arrow_array::{Array, Int64Array, RecordBatch, RecordBatchReader};
 use arrow_schema::{ArrowError, Schema, SchemaRef as ArrowSchemaRef};
 use delta_kernel::engine::arrow_conversion::TryIntoArrow;
 use delta_kernel::engine::arrow_data::EngineDataArrowExt;
@@ -36,6 +36,7 @@ pub(crate) struct CdfReadOptions {
     columns: Option<Vec<String>>,
     start_version: u64,
     end_version: u64,
+    provider_versions: Vec<i64>,
     batch_size: usize,
 }
 
@@ -80,8 +81,24 @@ impl CdfReadOptions {
             columns,
             start_version,
             end_version,
+            provider_versions: Vec::new(),
             batch_size,
         })
+    }
+
+    /// Map compact local commits back to the original, inclusive provider range.
+    pub(crate) fn set_provider_versions(&mut self, versions: &[f64]) -> Result<(), String> {
+        if versions.first() != Some(&(self.start_version as f64))
+            || versions.last() != Some(&(self.end_version as f64))
+            || versions.windows(2).any(|pair| pair[0] >= pair[1])
+            || versions.iter().any(|v| v.fract() != 0.0)
+        {
+            return Err("invalid provider versions for the change feed".into());
+        }
+        self.provider_versions = versions.iter().map(|&v| v as i64).collect();
+        self.start_version = 0;
+        self.end_version = versions.len() as u64 - 1;
+        Ok(())
     }
 }
 
@@ -338,7 +355,13 @@ pub(crate) fn cdf_reader(
             "Delta Kernel CDF projection requires one physical data column".to_string()
         })?;
     }
-    let schema = BatchSchema::try_new(scan.logical_schema(), output_columns)?;
+    let mut schema = BatchSchema::try_new(scan.logical_schema(), output_columns)?;
+    // The metadata column can be omitted or placed anywhere by the projection.
+    if !options.provider_versions.is_empty() {
+        if let Ok(index) = schema.output.index_of("_commit_version") {
+            schema.version_map = Some((index, options.provider_versions));
+        }
+    }
     let source = scan
         .execute(engine.clone())
         .map_err(|_| "Delta Kernel CDF scan initialization failed".to_string())?;
@@ -367,6 +390,7 @@ struct BatchSchema {
     scan: ArrowSchemaRef,
     output: ArrowSchemaRef,
     projection: Option<Vec<usize>>,
+    version_map: Option<(usize, Vec<i64>)>,
 }
 
 impl BatchSchema {
@@ -388,6 +412,7 @@ impl BatchSchema {
             scan,
             output,
             projection,
+            version_map: None,
         })
     }
 
@@ -397,12 +422,30 @@ impl BatchSchema {
                 "Delta Kernel returned a batch outside its logical schema".into(),
             )
         })?;
-        match &self.projection {
+        let batch = match &self.projection {
             Some(indices) => batch.project(indices).map_err(|_| {
                 ArrowError::SchemaError("Delta Kernel output projection failed".into())
-            }),
-            None => Ok(batch),
-        }
+            })?,
+            None => batch,
+        };
+        let Some((index, versions)) = &self.version_map else {
+            return Ok(batch);
+        };
+        let local = batch
+            .column(*index)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .filter(|v| v.null_count() == 0)
+            .ok_or_else(|| ArrowError::SchemaError("Invalid CDF commit version column".into()))?;
+        let mapped = local
+            .values()
+            .iter()
+            .map(|&v| versions.get(v as usize).copied())
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| ArrowError::ComputeError("Unknown CDF commit version".into()))?;
+        let mut columns = batch.columns().to_vec();
+        columns[*index] = Arc::new(Int64Array::from(mapped));
+        RecordBatch::try_new(self.output.clone(), columns)
     }
 }
 
@@ -474,8 +517,6 @@ impl RecordBatchReader for KernelRecordBatchReader {
 
 #[cfg(test)]
 mod tests {
-    use arrow_array::Int64Array;
-
     use super::*;
 
     fn fixture_table(name: &str) -> String {
@@ -535,6 +576,25 @@ mod tests {
         let batches = reader.collect::<Result<Vec<_>, _>>().unwrap();
         assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 5);
         assert!(batches.iter().all(|batch| batch.num_rows() <= 2));
+    }
+
+    #[test]
+    fn compact_versions_must_be_ordered_whole_and_cover_both_bounds() {
+        let mut options = CdfReadOptions::try_new(fixture_table("cdf"), None, 3, 80, 1024).unwrap();
+        for invalid in [
+            &[][..],
+            &[0., 80.],
+            &[3., 79.],
+            &[3., 4., 4., 80.],
+            &[3., 20., 5., 80.],
+            &[3., 4.5, 80.],
+            &[3., f64::NAN, 80.],
+        ] {
+            assert!(options.set_provider_versions(invalid).is_err());
+        }
+        options.set_provider_versions(&[3., 4., 80.]).unwrap();
+        assert_eq!((options.start_version, options.end_version), (0, 2));
+        assert_eq!(options.provider_versions, [3, 4, 80]);
     }
 
     #[test]
