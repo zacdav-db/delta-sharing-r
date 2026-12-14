@@ -9,29 +9,47 @@ test_that("eager Parquet snapshots match Kernel before and after cache reuse", {
   }
 
   fields <- list(
-    list(name = "id", type = "integer", nullable = TRUE, metadata = as_json_map(NULL)),
-    list(name = "label", type = "string", nullable = TRUE, metadata = as_json_map(NULL))
+    list(
+      name = "id",
+      type = "integer",
+      nullable = TRUE,
+      metadata = as_json_map(NULL)
+    ),
+    list(
+      name = "label",
+      type = "string",
+      nullable = TRUE,
+      metadata = as_json_map(NULL)
+    )
   )
   metadata <- list(
     id = "plain",
     schemaString = as.character(jsonlite::toJSON(
-      list(type = "struct", fields = fields), auto_unbox = TRUE
+      list(type = "struct", fields = fields),
+      auto_unbox = TRUE
     )),
     partitionColumns = list()
   )
   file_action <- function(path) {
-    list(file = list(
-      id = fixture_file_id(path),
-      url = local_file_url(path),
-      size = as.numeric(fs::file_size(path))
-    ))
+    list(
+      file = list(
+        id = fixture_file_id(path),
+        url = local_file_url(path),
+        size = as.numeric(fs::file_size(path))
+      )
+    )
   }
   files <- purrr::map(paths, file_action)
   queries <- 0L
   httr2::local_mocked_responses(function(req) {
     queries <<- queries + 1L
-    actions <- c(list(list(protocol = list(minReaderVersion = 1L)),
-                      list(metaData = metadata)), files)
+    actions <- c(
+      list(
+        list(protocol = list(minReaderVersion = 1L)),
+        list(metaData = metadata)
+      ),
+      files
+    )
     httr2::response(200, body = charToRaw(ndjson_body(actions)))
   })
   tbl <- test_client()$table("sales.default.plain-parquet")

@@ -89,9 +89,8 @@ file_wrapper_assets <- function(file, response_format, operation) {
 
 # A cached asset is reusable only when its optional server size still matches.
 staged_asset_is_complete <- function(path, asset) {
-  fs::file_exists(path) && (
-    is.null(asset$size) || fs::file_size(path) == asset$size
-  )
+  fs::file_exists(path) &&
+    (is.null(asset$size) || fs::file_size(path) == asset$size)
 }
 
 local_file_path <- function(url) {
@@ -231,7 +230,12 @@ download_staged_assets <- function(assets, targets, concurrency) {
 ensure_staged_assets <- function(assets, cache_path, concurrency) {
   fs::dir_create(cache_path, mode = "u=rwx,go=")
   if (length(assets) == 0L) {
-    return(list(targets = character(), paths = list(), downloaded = 0L, cache_hits = 0L))
+    return(list(
+      targets = character(),
+      paths = list(),
+      downloaded = 0L,
+      cache_hits = 0L
+    ))
   }
 
   asset_names <- purrr::map_chr(assets, "name")

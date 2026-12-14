@@ -3,13 +3,18 @@
 plain_snapshot_paths <- function(query, staged, spec) {
   actions <- staged$actions
   if (
-    length(actions) < 2L || !is.null(spec$columns) || !is.null(spec$limit) ||
-    # Staging deduplicates assets. Repeated adds need Kernel reconciliation.
-    length(actions) != length(staged$targets) ||
-    length(query$metadata$partitionColumns) ||
-    length(query$metadata$configuration) ||
-    !isTRUE(query$protocol$minReaderVersion == 1L) ||
-    any(purrr::map_lgl(actions, function(x) length(x$add$partitionValues) > 0L))
+    length(actions) < 2L ||
+      !is.null(spec$columns) ||
+      !is.null(spec$limit) ||
+      # Staging deduplicates assets. Repeated adds need Kernel reconciliation.
+      length(actions) != length(staged$targets) ||
+      length(query$metadata$partitionColumns) ||
+      length(query$metadata$configuration) ||
+      !isTRUE(query$protocol$minReaderVersion == 1L) ||
+      any(purrr::map_lgl(
+        actions,
+        function(x) length(x$add$partitionValues) > 0L
+      ))
   ) {
     return(NULL)
   }
@@ -20,10 +25,21 @@ scan_plain_parquet <- function(paths, schema, batch_size) {
   types <- purrr::map_chr(schema$fields, function(field) field$type$ToString())
   if (
     anyDuplicated(tolower(schema$names)) ||
-    !all(types %in% c(
-      "bool", "int8", "int16", "int32", "int64", "float", "double", "string"
-    )) ||
-    !arrow::arrow_with_dataset() || !arrow::arrow_with_parquet()
+      !all(
+        types %in%
+          c(
+            "bool",
+            "int8",
+            "int16",
+            "int32",
+            "int64",
+            "float",
+            "double",
+            "string"
+          )
+      ) ||
+      !arrow::arrow_with_dataset() ||
+      !arrow::arrow_with_parquet()
   ) {
     return(NULL)
   }
@@ -37,10 +53,17 @@ scan_plain_parquet <- function(paths, schema, batch_size) {
   }
   # Check every footer: schema unification can silently add or coerce fields.
   # On an Arrow error let the already-open Kernel reader handle this snapshot.
-  tryCatch({
-    if (!all(vapply(paths, matches_schema, logical(1)))) return(NULL)
-    dataset <- arrow::open_dataset(paths, schema = schema, partitioning = NULL)
-    table <- arrow::Scanner$create(dataset, batch_size = batch_size)$ToTable()
-    if (table$ValidateFull()) table
-  }, error = function(e) NULL)
+  tryCatch(
+    {
+      if (!all(vapply(paths, matches_schema, logical(1)))) return(NULL)
+      dataset <- arrow::open_dataset(
+        paths,
+        schema = schema,
+        partitioning = NULL
+      )
+      table <- arrow::Scanner$create(dataset, batch_size = batch_size)$ToTable()
+      if (table$ValidateFull()) table
+    },
+    error = function(e) NULL
+  )
 }

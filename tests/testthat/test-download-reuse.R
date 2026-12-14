@@ -75,7 +75,10 @@ test_that("partial parallel results retain only confirmed successes", {
 
   caught <- tryCatch(ensure_staged_assets(assets, cache, 4L), error = identity)
   expect_identical(caught, failure)
-  expect_identical(fs::path_file(fs::dir_ls(cache, all = TRUE)), "complete.parquet")
+  expect_identical(
+    fs::path_file(fs::dir_ls(cache, all = TRUE)),
+    "complete.parquet"
+  )
 })
 
 test_that("interrupted queues retain successes but still report cancellation", {
@@ -95,7 +98,10 @@ test_that("interrupted queues retain successes but still report cancellation", {
     ensure_staged_assets(assets, cache, 4L),
     class = "delta_sharing_cancelled"
   )
-  expect_identical(fs::path_file(fs::dir_ls(cache, all = TRUE)), "complete.parquet")
+  expect_identical(
+    fs::path_file(fs::dir_ls(cache, all = TRUE)),
+    "complete.parquet"
+  )
 })
 
 test_that("failed HTTP bodies are discarded even without a declared size", {

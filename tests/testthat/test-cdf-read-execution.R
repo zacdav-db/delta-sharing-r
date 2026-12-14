@@ -264,10 +264,12 @@ test_that("query pagination follows nested end stream actions", {
   expect_null(find_next_page_token(list(list(protocol = list())), "changes"))
   expect_error(
     find_next_page_token(
-      list(list(endStreamAction = list(
-        errorMessage = "query failed",
-        httpStatusErrorCode = 500L
-      ))),
+      list(list(
+        endStreamAction = list(
+          errorMessage = "query failed",
+          httpStatusErrorCode = 500L
+        )
+      )),
       "changes"
     ),
     "query failed",

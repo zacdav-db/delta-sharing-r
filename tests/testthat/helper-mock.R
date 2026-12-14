@@ -106,11 +106,13 @@ local_snapshot_actions <- function() {
     add <- action$add
     path <- fs::path(root, add$path)
     add$path <- local_file_url(path)
-    list(file = list(
-      id = fixture_file_id(path),
-      size = as.numeric(fs::file_size(path)),
-      deltaSingleAction = list(add = add)
-    ))
+    list(
+      file = list(
+        id = fixture_file_id(path),
+        size = as.numeric(fs::file_size(path)),
+        deltaSingleAction = list(add = add)
+      )
+    )
   })
 }
 
@@ -125,22 +127,29 @@ local_cdf_actions <- function() {
           return(list(protocol = list(deltaProtocol = action$protocol)))
         }
         if (!is.null(action$metaData)) {
-          return(list(metaData = list(
-            version = version,
-            deltaMetadata = action$metaData
-          )))
+          return(list(
+            metaData = list(
+              version = version,
+              deltaMetadata = action$metaData
+            )
+          ))
         }
-        kind <- purrr::detect(c("add", "remove", "cdc"), ~ !is.null(action[[.x]]))
+        kind <- purrr::detect(
+          c("add", "remove", "cdc"),
+          ~ !is.null(action[[.x]])
+        )
         file_action <- action[[kind]]
         path <- fs::path(root, file_action$path)
         file_action$path <- local_file_url(path)
-        list(file = list(
-          id = fixture_file_id(path),
-          size = as.numeric(fs::file_size(path)),
-          version = version,
-          timestamp = timestamp,
-          deltaSingleAction = rlang::set_names(list(file_action), kind)
-        ))
+        list(
+          file = list(
+            id = fixture_file_id(path),
+            size = as.numeric(fs::file_size(path)),
+            version = version,
+            timestamp = timestamp,
+            deltaSingleAction = rlang::set_names(list(file_action), kind)
+          )
+        )
       })
     }
   ) |>

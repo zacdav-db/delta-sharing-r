@@ -231,8 +231,8 @@ test_that("snapshot responses require protocol and metadata", {
       200,
       body = charToRaw(ndjson_body(list(list(
         endStreamAction = list(nextPageToken = "")
-      )))
-    ))
+      ))))
+    )
   })
   profile <- test_profile()
 

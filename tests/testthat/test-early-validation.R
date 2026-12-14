@@ -5,9 +5,24 @@ test_that("invalid batch sizes fail before requests for every materializer", {
   table <- test_client()$table("sales.default.validation")
   readers <- list(table$snapshot(), table$changes(starting_version = 0))
   methods <- c(
-    "to_arrow_stream", "to_arrow_reader", "to_arrow", "to_tibble", "to_data_frame"
+    "to_arrow_stream",
+    "to_arrow_reader",
+    "to_arrow",
+    "to_tibble",
+    "to_data_frame"
   )
-  for (batch in list(0, -1, 1.5, NA, Inf, TRUE, "1", 1000001, numeric(), c(1, 2))) {
+  for (batch in list(
+    0,
+    -1,
+    1.5,
+    NA,
+    Inf,
+    TRUE,
+    "1",
+    1000001,
+    numeric(),
+    c(1, 2)
+  )) {
     for (reader in readers) {
       for (method in methods) {
         expect_error(
@@ -25,7 +40,14 @@ test_that("invalid projection shapes fail before requests", {
     stop("Unexpected HTTP request for invalid options")
   })
   table <- test_client()$table("sales.default.invalid-columns")
-  for (columns in list(1, list("id"), character(), NA_character_, "", c("id", "ID"))) {
+  for (columns in list(
+    1,
+    list("id"),
+    character(),
+    NA_character_,
+    "",
+    c("id", "ID")
+  )) {
     expect_error(
       table$snapshot(columns = columns),
       class = "delta_sharing_validation_error"
@@ -92,7 +114,9 @@ test_that("zero-row snapshots preserve projected types without downloading", {
 test_that("zero-row reads still report sharing query failures", {
   httr2::local_mocked_responses(list(httr2::response(
     404,
-    body = charToRaw('{"errorCode":"RESOURCE_DOES_NOT_EXIST","message":"Missing table"}')
+    body = charToRaw(
+      '{"errorCode":"RESOURCE_DOES_NOT_EXIST","message":"Missing table"}'
+    )
   )))
   table <- test_client()$table("sales.default.missing-table")
   expect_error(

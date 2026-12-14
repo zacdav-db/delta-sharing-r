@@ -170,10 +170,13 @@ test_that("client printing redacts endpoint user information", {
   ))
 
   output <- capture.output(print(client))
-  expect_equal(client$endpoint(), paste0(
-    "https://user:secret@sharing.example.test/api",
-    "?access_token=query-secret#private-fragment"
-  ))
+  expect_equal(
+    client$endpoint(),
+    paste0(
+      "https://user:secret@sharing.example.test/api",
+      "?access_token=query-secret#private-fragment"
+    )
+  )
   expect_match(output, "sharing.example.test", fixed = TRUE)
   expect_false(grepl("user", output, fixed = TRUE))
   expect_false(grepl("secret", output, fixed = TRUE))
@@ -192,9 +195,9 @@ test_that("base readers require a concrete stream implementation", {
 })
 
 test_that("change readers print their staged identity", {
-  changes <- test_client()$
-    table("sales.default.events")$
-    changes(starting_version = 1)
+  changes <- test_client()$table("sales.default.events")$changes(
+    starting_version = 1
+  )
 
   expect_output(print(changes), "SharingChanges")
 })

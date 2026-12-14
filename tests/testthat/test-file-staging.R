@@ -17,24 +17,36 @@ local_empty_cache <- function(identifier) {
 
 staging_snapshot_actions <- function(id, url, size) {
   list(
-    list(protocol = list(deltaProtocol = list(
-      minReaderVersion = 1L,
-      minWriterVersion = 2L
-    ))),
-    list(metaData = list(deltaMetadata = list(
-      id = "events",
-      schemaString = "{\"type\":\"struct\",\"fields\":[]}",
-      partitionColumns = list()
-    ))),
-    list(file = list(
-      id = id,
-      size = size,
-      deltaSingleAction = list(add = list(
-        path = url,
+    list(
+      protocol = list(
+        deltaProtocol = list(
+          minReaderVersion = 1L,
+          minWriterVersion = 2L
+        )
+      )
+    ),
+    list(
+      metaData = list(
+        deltaMetadata = list(
+          id = "events",
+          schemaString = "{\"type\":\"struct\",\"fields\":[]}",
+          partitionColumns = list()
+        )
+      )
+    ),
+    list(
+      file = list(
+        id = id,
         size = size,
-        dataChange = TRUE
-      ))
-    ))
+        deltaSingleAction = list(
+          add = list(
+            path = url,
+            size = size,
+            dataChange = TRUE
+          )
+        )
+      )
+    )
   )
 }
 
@@ -172,16 +184,18 @@ test_that("staging uses file and deletion-vector IDs directly", {
     id = file_id,
     deletionVectorFileId = dv_id,
     size = as.numeric(fs::file_size(data)),
-    deltaSingleAction = list(add = list(
-      path = local_file_url(data),
-      deletionVector = list(
-        storageType = "p",
-        pathOrInlineDv = local_file_url(dv),
-        offset = 1,
-        sizeInBytes = as.numeric(fs::file_size(dv)) - 9,
-        cardinality = 2
+    deltaSingleAction = list(
+      add = list(
+        path = local_file_url(data),
+        deletionVector = list(
+          storageType = "p",
+          pathOrInlineDv = local_file_url(dv),
+          offset = 1,
+          sizeInBytes = as.numeric(fs::file_size(dv)) - 9,
+          cardinality = 2
+        )
       )
-    ))
+    )
   )
 
   assets <- file_wrapper_assets(wrapper, "delta", "read")
@@ -226,8 +240,12 @@ test_that("file and deletion-vector IDs cannot contain path syntax", {
   source <- fs::path(root, "source")
   writeBin(charToRaw("data"), source)
   ids <- c(
-    "../outside", "..\\outside", as.character(fs::path(root, "absolute")),
-    "nested/file", "nested\\file", "file:stream"
+    "../outside",
+    "..\\outside",
+    as.character(fs::path(root, "absolute")),
+    "nested/file",
+    "nested\\file",
+    "file:stream"
   )
 
   purrr::walk(c("data", "deletion-vector"), function(kind) {
@@ -267,7 +285,10 @@ test_that("invalid IDs are rejected before cache files are touched", {
     purrr::walk(c(kept, outside), function(path) {
       expect_identical(readBin(path, "raw", 100), sentinel)
     })
-    expect_identical(fs::path_file(fs::dir_ls(cache, all = TRUE)), "kept.parquet")
+    expect_identical(
+      fs::path_file(fs::dir_ls(cache, all = TRUE)),
+      "kept.parquet"
+    )
   })
 })
 
@@ -278,11 +299,18 @@ test_that("ordinary IDs retain their filenames and cache reuse", {
   ids <- c(
     "591723a8-6a27-4240-a90e-57426f4736d2",
     paste(rep("d", 64), collapse = ""),
-    "file_123-abc", "part.001"
+    "file_123-abc",
+    "part.001"
   )
-  assets <- purrr::list_flatten(purrr::map(c("data", "deletion-vector"), function(kind) {
-    purrr::map(ids, function(id) staged_asset(kind, id, local_file_url(source), 4))
-  }))
+  assets <- purrr::list_flatten(purrr::map(
+    c("data", "deletion-vector"),
+    function(kind) {
+      purrr::map(
+        ids,
+        function(id) staged_asset(kind, id, local_file_url(source), 4)
+      )
+    }
+  ))
   first <- ensure_staged_assets(assets, cache, 4L)
   fs::file_delete(source)
   second <- ensure_staged_assets(assets, cache, 4L)
@@ -353,7 +381,12 @@ test_that("indexed staging handles empty file lists", {
   for (format in c("delta", "parquet")) {
     expect_identical(
       stage_file_wrappers(list(), format, cache, 4L, "read"),
-      list(targets = character(), actions = list(), downloaded = 0L, cache_hits = 0L)
+      list(
+        targets = character(),
+        actions = list(),
+        downloaded = 0L,
+        cache_hits = 0L
+      )
     )
   }
 })
@@ -384,9 +417,13 @@ test_that("indexed Delta paths preserve actions, duplicates and deletion vectors
       deltaSingleAction = stats::setNames(list(original_action), field)
     )
   })
-  files <- c(files, files[1], list(list(
-    deltaSingleAction = list(commitInfo = list(operation = "WRITE"))
-  )))
+  files <- c(
+    files,
+    files[1],
+    list(list(
+      deltaSingleAction = list(commitInfo = list(operation = "WRITE"))
+    ))
+  )
   original_files <- files
   asset_names <- c("shared.parquet", "shared.bin", "other.parquet")
   paths <- stats::setNames(
@@ -395,7 +432,11 @@ test_that("indexed Delta paths preserve actions, duplicates and deletion vectors
   )
   # The old named-list lookup is the reference for exact output equality.
   expected <- purrr::map(
-    files, rewrite_staged_file, "delta", "changes", paths = paths
+    files,
+    rewrite_staged_file,
+    "delta",
+    "changes",
+    paths = paths
   )
   result <- stage_file_wrappers(files, "delta", cache, 4L, "changes")
 
