@@ -350,6 +350,8 @@ test_that("metadata protocol validation rejects invalid wire responses", {
   )
   for (invalid in c(
     "{not-json",
+    "{}",
+    '{"protocol":null,"file":null,"metaData":null}',
     '[{"protocol":{}}]',
     '{"protocol":{}},{"metaData":{}}',
     '{"protocol":{"deltaProtocol":false}}',

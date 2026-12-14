@@ -221,7 +221,9 @@ is_stream_action <- function(action) {
     if (!is.null(nested) && !is_json_object(nested)) return(FALSE)
     seen <- TRUE
   }
-  TRUE
+  # Keep forward-compatible actions, but a line of only null placeholders
+  # is indistinguishable from a missing file record.
+  seen || purrr::some(action, \(value) !is.null(value))
 }
 
 # Parse one buffered NDJSON page as a JSON array, ignoring empty lines.

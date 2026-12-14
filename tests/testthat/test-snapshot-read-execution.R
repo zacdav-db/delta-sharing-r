@@ -226,7 +226,8 @@ test_that("a malformed later page removes incomplete snapshot staging", {
 })
 
 test_that("malformed file actions cannot silently return a partial snapshot", {
-  for (bad in list(
+  invalid <- list(
+    NULL,
     list(),
     as_json_map(NULL),
     list(version = 2),
@@ -234,14 +235,15 @@ test_that("malformed file actions cannot silently return a partial snapshot", {
     list(
       deltaSingleAction = list(add = list(path = "a"), cdc = list(path = "b"))
     )
-  )) {
+  )
+  for (i in seq_along(invalid)) {
     actions <- local_snapshot_actions()
-    actions[[length(actions)]] <- list(file = bad)
+    actions[[length(actions)]] <- list(file = invalid[[i]])
     httr2::local_mocked_responses(list(httr2::response(
       200,
       body = charToRaw(ndjson_body(actions))
     )))
-    table <- test_client()$table("sales.default.incomplete")
+    table <- test_client()$table(paste0("sales.default.incomplete-", i))
     expect_error(
       table$snapshot(response_format = "delta")$to_tibble(),
       class = "delta_sharing_protocol_error"
