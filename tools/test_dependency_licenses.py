@@ -169,6 +169,7 @@ class DependencyLicenseTests(unittest.TestCase):
             first_inventory, first_bundle = dependency_licenses.render_outputs(
                 inventory, corpus, root / "first"
             )
+            self.assertNotIn("license_bundle", inventory["rust"])
             second_inventory, second_bundle = dependency_licenses.render_outputs(
                 inventory, corpus, root / "second"
             )

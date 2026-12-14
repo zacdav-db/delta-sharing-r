@@ -232,6 +232,38 @@ class RustVendorTests(unittest.TestCase):
             with self.assertRaises(rust_vendor.VendorError):
                 rust_vendor.verify_vendored_checksums(root / "vendor", lock)
 
+    def test_verification_rejects_unlisted_files_at_every_level(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            package, lock, _ = self.write_crate(Path(temporary))
+            for extra in (package.parent / "extra", package / "src/.cargo-checksum.json"):
+                with self.subTest(extra=extra):
+                    extra.write_text("unlisted")
+                    with self.assertRaises(rust_vendor.VendorError):
+                        rust_vendor.verify_vendored_checksums(package.parent, lock)
+                    extra.unlink()
+
+    def test_checksum_metadata_must_be_an_object(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            package, lock, _ = self.write_crate(Path(temporary))
+            (package / ".cargo-checksum.json").write_text("[]")
+            with self.assertRaises(rust_vendor.VendorError):
+                rust_vendor.verify_vendored_checksums(package.parent, lock)
+
+    def test_frozen_metadata_uses_an_isolated_offline_cargo_home(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            rust = root / "source" / "rust"
+            rust.mkdir(parents=True)
+            failure = subprocess.CompletedProcess([], 1, "", "fixture error")
+            with patch("rust_vendor.subprocess.run", return_value=failure) as run:
+                with self.assertRaisesRegex(rust_vendor.VendorError, "target: fixture error"):
+                    rust_vendor.frozen_metadata(rust, "target")
+            self.assertIn("--frozen", run.call_args.args[0])
+            self.assertEqual(run.call_args.args[0][-2:], ["--filter-platform", "target"])
+            environment = run.call_args.kwargs["env"]
+            self.assertEqual(environment["CARGO_HOME"], str(root / "cargo-home"))
+            self.assertEqual(environment["CARGO_NET_OFFLINE"], "true")
+
 
 if __name__ == "__main__":
     unittest.main()

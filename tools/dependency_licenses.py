@@ -20,8 +20,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
-import subprocess
 import sys
 import tempfile
 import tomllib
@@ -34,10 +32,6 @@ import rust_vendor
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 DESCRIPTION_PATH = REPOSITORY_ROOT / "DESCRIPTION"
 PACKAGE_LICENSE_PATH = REPOSITORY_ROOT / "LICENSE"
-RUST_ROOT = REPOSITORY_ROOT / "src" / "rust"
-LOCK_PATH = RUST_ROOT / "Cargo.lock"
-VENDOR_ARCHIVE_PATH = RUST_ROOT / "vendor.tar.xz"
-VENDOR_CONFIG_PATH = RUST_ROOT / "vendor-config.toml"
 OVERRIDES_PATH = REPOSITORY_ROOT / "tools" / "rust-license-overrides.json"
 OVERRIDE_FILES_ROOT = REPOSITORY_ROOT / "tools" / "rust-license-overrides"
 OUTPUT_ROOT = REPOSITORY_ROOT / "inst" / "dependency-licenses"
@@ -59,10 +53,6 @@ class LicenseInventoryError(RuntimeError):
 
 def sha256_bytes(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
-
-
-def sha256_file(path: Path) -> str:
-    return rust_vendor.sha256_file(path)
 
 
 def package_id(name: str, version: str) -> str:
@@ -332,7 +322,7 @@ def override_file_records(
                 raise LicenseInventoryError(
                     f"pinned override file leaves override root: {target}"
                 ) from error
-            if not path.is_file() or sha256_file(path) != expected_digest:
+            if not path.is_file() or rust_vendor.sha256_file(path) != expected_digest:
                 raise LicenseInventoryError(
                     f"pinned override file checksum failed: {target}/{upstream_path}"
                 )
@@ -507,7 +497,7 @@ def build_inventory(
         },
         "r_dependencies": r_dependency_inventory(description_path),
         "rust": {
-            "cargo_lock_sha256": sha256_file(lock_path),
+            "cargo_lock_sha256": rust_vendor.sha256_file(lock_path),
             "resolved_package_count": len(package_records),
             "registry_package_count": sum(
                 record["source"] is not None for record in package_records
@@ -539,7 +529,7 @@ def write_bundle(corpus: dict[str, bytes], destination: Path) -> None:
                     f"license corpus digest differs from content: {digest}"
                 )
             (root / digest).write_bytes(content)
-        rust_vendor.write_deterministic_archive(root, destination)
+        rust_vendor.write_archive(root, destination)
 
 
 def render_outputs(
@@ -550,11 +540,11 @@ def render_outputs(
     destination.mkdir(parents=True, exist_ok=True)
     bundle = destination / LICENSE_BUNDLE_PATH.name
     write_bundle(corpus, bundle)
-    inventory = json.loads(json.dumps(inventory))
+    inventory = {**inventory, "rust": inventory["rust"].copy()}
     inventory["rust"]["license_bundle"] = {
         "path": LICENSE_BUNDLE_PATH.name,
         "bytes": bundle.stat().st_size,
-        "sha256": sha256_file(bundle),
+        "sha256": rust_vendor.sha256_file(bundle),
     }
     inventory_path = destination / INVENTORY_PATH.name
     inventory_path.write_text(
@@ -565,71 +555,16 @@ def render_outputs(
     return inventory_path, bundle
 
 
-def frozen_metadata(
-    source_root: Path,
-    native_root: Path,
-) -> dict[str, Any]:
-    cargo_home = source_root.parent / "cargo-home"
-    cargo_home.mkdir()
-    environment = os.environ.copy()
-    environment.update(
-        {
-            "CARGO_HOME": str(cargo_home),
-            "CARGO_NET_OFFLINE": "true",
-        }
-    )
-    completed = subprocess.run(
-        [
-            "cargo",
-            "metadata",
-            "--manifest-path",
-            str(native_root / "Cargo.toml"),
-            "--format-version",
-            "1",
-            "--all-features",
-            "--frozen",
-        ],
-        cwd=source_root,
-        env=environment,
-        check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    return json.loads(completed.stdout)
-
-
 def build_expected_outputs(destination: Path) -> tuple[Path, Path]:
-    if not VENDOR_ARCHIVE_PATH.is_file() or not VENDOR_CONFIG_PATH.is_file():
+    if not rust_vendor.ARCHIVE_PATH.is_file() or not rust_vendor.CONFIG_PATH.is_file():
         raise LicenseInventoryError(
             "generate and check the Rust vendor pair before dependency licenses"
         )
-    config_text = rust_vendor.normalize_vendor_config(
-        VENDOR_CONFIG_PATH.read_text(encoding="utf-8")
+    native_root, vendor_root, _ = rust_vendor.prepare_offline_source(
+        destination / "source", rust_vendor.ARCHIVE_PATH, rust_vendor.CONFIG_PATH
     )
-    source_root = destination / "source"
-    source_root.mkdir()
-    vendor_root = rust_vendor.extract_verified_archive(
-        VENDOR_ARCHIVE_PATH,
-        source_root,
-    )
-    rust_vendor.verify_vendored_checksums(vendor_root, LOCK_PATH)
-    native_root = source_root / "rust"
-    shutil.copytree(
-        RUST_ROOT,
-        native_root,
-        ignore=shutil.ignore_patterns(
-            "target",
-            "vendor.tar.xz",
-            "vendor-config.toml",
-        ),
-    )
-    cargo_config = source_root / ".cargo" / "config.toml"
-    cargo_config.parent.mkdir()
-    cargo_config.write_text(config_text, encoding="utf-8", newline="\n")
-    metadata = frozen_metadata(source_root, native_root)
     inventory, corpus = build_inventory(
-        metadata=metadata,
+        metadata=json.loads(rust_vendor.frozen_metadata(native_root)),
         vendor_root=vendor_root,
         native_root=native_root,
         lock_path=native_root / "Cargo.lock",
@@ -659,7 +594,7 @@ def generate() -> None:
     print(f"unique_legal_texts={inventory['rust']['unique_legal_text_count']}")
     print(f"inventory_bytes={INVENTORY_PATH.stat().st_size}")
     print(f"bundle_bytes={LICENSE_BUNDLE_PATH.stat().st_size}")
-    print(f"bundle_sha256={sha256_file(LICENSE_BUNDLE_PATH)}")
+    print(f"bundle_sha256={rust_vendor.sha256_file(LICENSE_BUNDLE_PATH)}")
 
 
 def assert_generated_matches(
@@ -699,8 +634,8 @@ def check() -> None:
     inventory = json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))
     print(f"rust_packages={inventory['rust']['resolved_package_count']}")
     print(f"registry_packages={inventory['rust']['registry_package_count']}")
-    print(f"inventory_sha256={sha256_file(INVENTORY_PATH)}")
-    print(f"bundle_sha256={sha256_file(LICENSE_BUNDLE_PATH)}")
+    print(f"inventory_sha256={rust_vendor.sha256_file(INVENTORY_PATH)}")
+    print(f"bundle_sha256={rust_vendor.sha256_file(LICENSE_BUNDLE_PATH)}")
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -720,7 +655,6 @@ def main() -> int:
         LicenseInventoryError,
         rust_vendor.VendorError,
         OSError,
-        subprocess.CalledProcessError,
         json.JSONDecodeError,
     ) as error:
         print(f"error: {error}", file=sys.stderr)
