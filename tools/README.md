@@ -5,7 +5,9 @@ offline on every supported runner. Download the `package-source` artifact from
 a successful main-branch run when preparing a release; do not rebuild a
 different archive for submission.
 
-To reproduce the source artifact locally:
+To reproduce the source artifact locally, use Python 3.11 or newer for the
+release scripts. Building the archive with vignettes also needs R, Pandoc,
+Cargo and Rust 1.88 or newer.
 
 ```sh
 cargo fetch --manifest-path src/rust/Cargo.toml --locked

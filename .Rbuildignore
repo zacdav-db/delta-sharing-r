@@ -1,6 +1,7 @@
 ^.*\.Rproj$
 ^\.Rproj\.user$
 ^\.cargo-target$
+^target$
 ^\.covrignore$
 ^\.claude$
 ^\.isaac$

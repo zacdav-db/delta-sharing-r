@@ -8,6 +8,7 @@ __pycache__/
 /*.Rcheck
 /check
 /coverage
+/docs/
 /artifacts
 /.cargo-target
 /target

@@ -191,7 +191,7 @@ jobs:
               exit 1
             fi
           done
-          if grep -Eq '/(\.cargo-target|src/(vendor|\.cargo|rust/target))/' <<<"$contents"; then
+          if grep -Eq '^[^/]+/(\.cargo-target|target|src/(vendor|\.cargo|rust/target))/' <<<"$contents"; then
             echo "Source package contains an unpacked Rust build tree." >&2
             exit 1
           fi
